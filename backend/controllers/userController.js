@@ -7,7 +7,7 @@ import { uploadVideoToS3 } from '../utills/s3BucketUpload.js';
 import { generateFallbackEmail } from './walletController.js';
 import { sendEmail } from '../utills/sendEmail.js';
 import { generateToken } from '../utills/sendEmail.js';
-
+const EDIRECT_AUTH = 'https://auth.edirect.ng/api/auth/register';
 const generateOtp = () => Math.floor(1000 + Math.random() * 9000).toString(); // 4-digit
 
 // Build the safe user object returned to the client
@@ -251,7 +251,7 @@ if (orConditions.length === 0) {
 
 const existingUser = await User.findOne({ $or: orConditions });
     if (existingUser) {
-   console.log("i am here")
+ 
       return res.status(400).json({ message: "User already exists" });
     }
 
@@ -293,6 +293,16 @@ const existingUser = await User.findOne({ $or: orConditions });
       { expiresIn: '7d' }
     );
 
+
+     try {
+    await axios.post(EDIRECT_AUTH, {
+      platform: 'estores', first_name: firstName,last_name: lastName, email,
+      userId: newUser._id.toString(), password, password_confirmation:password,  phone: phoneNumber,  role,
+    });
+  } catch (err) {
+    console.error('Edirect failed:', err.response?.data || err.message);
+  }
+
     res.status(201).json({
       success: true,
       message: "Account created successfully",
@@ -307,7 +317,7 @@ const existingUser = await User.findOne({ $or: orConditions });
     });
 
   } catch (error) {
-    console.error(error.message);
+    console.error(error);
     res.status(500).json({ message: "Failed to create account" });
   }
 };

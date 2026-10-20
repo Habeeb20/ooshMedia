@@ -53,6 +53,9 @@ import AdminLoyaltyDashboard from "../../components/admin/AdminLoyaltydashboard.
 import AdminVouchersPage from "../../components/admin/AdminVoucherPage.jsx";
 import AdminRentalsPage from "../../components/admin/AdminRentalPage.jsx";
 import AdminRentalReports from "../../components/admin/AdminRentalReport.jsx";
+import AdminAgents from "./AdminAgent.jsx";
+import AdminAgentPayouts from "./AdminAgentPayout.jsx";
+import { useNavigate } from "react-router-dom";
 // import RewardRules from './RewardRules';
 // import Reports from './Reports';
 
@@ -93,9 +96,12 @@ const NAV = [
   { key: "adminVoucher", label: "Voucher Settings", icon: FileText },
   { key: "rental", label: "Rentals", icon: FileText },
   { key: "rentalReport", label: "Rental Reports", icon: FileText },
+  { key: "agent", label: "Agents", icon: FileText },
+  { key: "agentPayouts", label: "Agents-Payouts", icon: FileText },
 ];
 
 export default function AdminDashboard() {
+  const navigate = useNavigate()
    useEffect(() => {
     const fetchDashboardData = async () => {
       try {
@@ -125,6 +131,11 @@ export default function AdminDashboard() {
     fetchDashboardData();
   }, []);
 
+
+  const handleLogOut = async () => {
+    localStorage.removeItem("adminToken")
+    navigate("/admin/login")
+  }
   const [active, setActive] = useState("overview");
   const [navOpen, setNavOpen] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState(null);
@@ -177,6 +188,7 @@ export default function AdminDashboard() {
         <div className="absolute bottom-6 left-3 right-3 rounded-xl p-4" style={{ background: A.panelAlt }}>
           <p className="text-xs" style={{ color: A.textDim }}>Signed in as</p>
           <p className="text-sm font-medium mt-0.5">Platform Admin</p>
+          <p onClick={() => handleLogOut()} className="text-md text-red-700  mt-0.5">Log Out</p>
         </div>
       </aside>
 
@@ -228,6 +240,8 @@ export default function AdminDashboard() {
           {active === "loyalty" && <AdminLoyaltyDashboard />}
           {active === "rental" && <AdminRentalsPage />}
           {active === "rentalReport" && <AdminRentalReports />}
+          {active === "agent" && <AdminAgents />}
+          {active === "agentPayouts" && <AdminAgentPayouts />}
 
       
           {active === "adminVoucher" && <AdminVouchersPage/>} 

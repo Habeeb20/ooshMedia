@@ -81,7 +81,9 @@ import RentalItemDetailPage from "./pages/rental/components/RentalItemDetailPage
 import RentalBookingCheckoutPage from "./pages/rental/components/RentalBookingCheckoutpage";
 import PharmacyHomepage from "./pages/others/pharmacy/PharmacyHomepage";
 import Wholesalers from "./components/home/Wholesalers";
+import AgentDashboard from "./pages/agent/AgentDashboard"
 const App = () => {
+
   useScrollToTop();
   const location = useLocation();
 
@@ -127,6 +129,7 @@ const App = () => {
 <Route path="/sellers/type/:type" element={<SellersByType />} />
 <Route path="/wholesale" element={<Wholesalers />} />
 
+<Route path="/agent" element={<AgentDashboard />} />
             <Route
               path="/checkout"
               element={

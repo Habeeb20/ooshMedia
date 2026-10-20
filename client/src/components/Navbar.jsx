@@ -45,7 +45,7 @@ export default function Navbar() {
 
   
   const isDashboardRoute =
-  location.pathname.startsWith('/dashboard') || location.pathname.startsWith('/rental/dashboard');
+  location.pathname.startsWith('/dashboard') ||   location.pathname.startsWith('/agent') || location.pathname.startsWith('/rental/dashboard') || location.pathname.startsWith("/admin/dashboard");
 
   const primary = appConfig.colors.primary;
   const primaryHover = appConfig.colors.primaryHover;

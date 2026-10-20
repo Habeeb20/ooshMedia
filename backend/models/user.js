@@ -13,7 +13,7 @@ const userSchema = new mongoose.Schema({
   state: String,
   lga: String,
   dateOfBirth: Date,
-  role: { type: String, enum: ['user', 'entity', 'admin'], default: 'user' },
+  role: { type: String, enum: ['user', 'entity', 'admin', 'agent'], default: 'user' },
   profilePicture: String,
   password: { type: String, required: true },
   isBlocked:{type: String},

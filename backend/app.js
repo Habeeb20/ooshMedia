@@ -33,8 +33,8 @@ import fakeProductvideoRoutes from "./routes/sellers/fakeProductVideoRoute.js"
 import reviewRoutes from "./routes/order/reviewRoute.js"
 import platformFeeRoutes from "./routes/platformfeeRoute.js"
 import videoSubscriptionRoutes from "./routes/sellers/videoproductSubscriptionRoute.js"
-  import voucherRoutes from './routes/voucherRoutes.js';
-  import eauctionRoutes from "./routes/auctionRoute.js"
+import voucherRoutes from './routes/voucherRoutes.js';
+import eauctionRoutes from "./routes/auctionRoute.js"
 import loyaltyRoutes from './routes/loyaltyRoutes.js'
 import categoryRoutes from "./rental/routes/categoryRoutes.js"
 import rentalItemRoutes from "./rental/routes/rentalItemRoutes.js"
@@ -43,6 +43,8 @@ import RentalvideoSubscriptionRoutes from "./rental/routes/videoSubscriptioRoute
 import rentalconversationRoutes from "./rental/routes/rentalChatRoutes.js"
 import adminRentalRoutes from "./routes/adminRentalRoutes.js"
 import rentalReportRoutes from "./rental/routes/rentalReportRoutes.js"
+import adminAgentRoutes from "./routes/adminAgentRoutes.js"
+import agentRoutes from "./routes/agentRoutes.js"
 dotenv.config();
 connectDb();
 
@@ -120,6 +122,9 @@ app.use('/api/loyalty', loyaltyRoutes);
 app.use("/api/eauction", eauctionRoutes);
 
   app.use('/api/vouchers', voucherRoutes);
+
+app.use('/api/agent', agentRoutes);
+app.use('/api/admin/agent-network', adminAgentRoutes);
 
 app.use("/api/rentals/conversations", rentalconversationRoutes)
 app.use('/api/rentals/categories', categoryRoutes);
