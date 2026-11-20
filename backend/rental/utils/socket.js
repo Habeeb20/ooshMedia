@@ -1,8 +1,22 @@
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
-
+import PostChat from '../../models/post/chatmodel.js';
 let io;
 
+
+
+
+export const CHAT_EVENTS = {
+  NEW_MESSAGE: 'chat:new_message',         // server -> recipient
+  MESSAGES_READ: 'chat:messages_read',     // server -> sender (read receipt)
+  UNREAD_UPDATE: 'chat:unread_update',     // server -> reader's other tabs/devices
+  MESSAGE_DELETED: 'chat:message_deleted', // server -> other participant
+  TYPING: 'chat:typing',                   // client -> server
+  USER_TYPING: 'chat:user_typing',         // server -> other participant
+};
+
+export const isUserOnline = (userId) =>
+  !!io?.sockets.adapter.rooms.get(`user_${userId}`)?.size;
 /**
  * Call this once from your main server file, right after creating the HTTP server:
  *   import http from 'http';
@@ -22,7 +36,8 @@ export function initSocket(httpServer) {
       const token = socket.handshake.auth?.token;
       if (!token) return next(new Error('Authentication required'));
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      socket.userId = decoded.id || decoded._id;
+      socket.userId = String(decoded.userId || decoded.id || decoded._id);
+      // socket.userId = decoded.id || decoded._id;
       next();
     } catch (err) {
       next(new Error('Invalid or expired token'));
@@ -30,6 +45,26 @@ export function initSocket(httpServer) {
   });
 
   io.on('connection', (socket) => {
+    socket.on(CHAT_EVENTS.TYPING, async ({ postId, participantId, isTyping } = {}) => {
+  try {
+    if (!postId || !participantId || participantId === socket.userId) return;
+
+    // Only relay if a chat between these two users on this post exists
+    const allowed = await PostChat.exists({
+      post: postId,
+      participants: { $all: [socket.userId, participantId] },
+    });
+    if (!allowed) return;
+
+    notifyUser(participantId, CHAT_EVENTS.USER_TYPING, {
+      postId,
+      userId: socket.userId,
+      isTyping: !!isTyping,
+    });
+  } catch (err) {
+    // ignore malformed ids
+  }
+});
     // Every user gets a personal room so we can target notifications by userId
     socket.join(`user_${socket.userId}`);
 
@@ -73,3 +108,4 @@ export const SOCKET_EVENTS = {
   RENTAL_EXTENDED: 'rental:extended', // -> owner
   ITEM_AVAILABILITY_CHANGED: 'rental:availability_changed', // -> item room (anyone viewing it)
 };
+

@@ -34,6 +34,10 @@ const orderSchema = new mongoose.Schema({
     isCodeVerified: { type: Boolean, default: false },    // ← seller confirms buyer's code
   },
 
+  acceptedAt: Date,
+acceptedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+estimatedPrepMinutes: Number,
+sellerNote: String,
   // Delivery details
   delivery: {
     address: { type: String },

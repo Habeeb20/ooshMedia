@@ -1,785 +1,3 @@
-// // // server/controllers/voucherController.js
-// // //
-// // // Deliberately isolated from checkoutController.js — nothing here writes
-// // // to the cart, and the normal checkout flow never calls into this file.
-// // // The buyer only reaches this code by opening the "Use Voucher" modal.
-// // import Product from '../models/sellers/product.js';
-// // import Order from '../models/order/Order.js';
-// // import VoucherRedemption from '../models/voucherRedemption.js';
-// // import { lookupVoucher, reserveVoucherCheckout, confirmVoucherRedemption, releaseVoucherRedemption } from '../utills/voucherService.js';
-// // import crypto from 'crypto';
-// // import { productMatchesVoucherCategory } from '../utills/voucherCategorymap.js';
-
-// // import axios from 'axios';
-
-// // const NGN_TO_KOBO = 100;
-
-// // function genOrderReference() {
-// //   return `VCH-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
-// // }
-
-
-// // function getCartItemProductId(item) {
-// //   const raw = item.productId ?? item.product ?? item._id;
-// //   if (raw && typeof raw === 'object') {
-// //     // Defensive: client sent a populated product object instead of a bare id.
-// //     return raw._id ?? raw.id;
-// //   }
-// //   return raw;
-// // }
-
-
-// // /**
-// //  * GET /api/vouchers/lookup/:code
-// //  * Read-only peek at a voucher's category/type/status BEFORE reserving
-// //  * anything — lets the modal reject early with a clear message.
-// //  */
-// // export async function lookupVoucherHandler(req, res) {
-// //   try {
-// //     const cartKobo = req.query.cartKobo ? Number(req.query.cartKobo) : undefined;
-// //     const voucher = await lookupVoucher(req.params.code, cartKobo);
-// //     if (!voucher) return res.status(404).json({ message: 'Voucher not found.' });
-// //     if (voucher.valid !== true) {
-// //       return res.status(422).json({ message: voucher.reason || 'This voucher is not usable right now.' });
-// //     }
-// //     return res.json({
-// //       code: voucher.code,
-// //       type: voucher.type,
-// //       category: voucher.category,
-// //       amount_kobo: voucher.amount_kobo,
-// //       percentage: voucher.percentage,
-// //       preview_value_kobo: voucher.preview_value_kobo,
-// //       uses_remaining: voucher.uses_remaining,
-// //       expires_at: voucher.expires_at,
-// //     });
-// //   } catch (err) {
-// //     const status = err.response?.status;
-// //     if (status === 404) return res.status(404).json({ message: 'Voucher not found.' });
-// //     console.error('lookupVoucherHandler error:', status, err.response?.data || err.message);
-// //     return res.status(500).json({ message: 'Could not look up voucher right now.' });
-// //   }
-// // }
-// // /**
-// //  * POST /api/vouchers/apply
-// //  * Body: { code, cartItems: [{ productId, quantity }], deliveryFeeKobo }
-// //  *
-// //  * cartItems/deliveryFeeKobo should be re-derived from the buyer's actual
-// //  * cart on the server, not blindly trusted — this handler re-fetches each
-// //  * Product to get its real price/category/seller rather than trusting
-// //  * whatever price the client sends.
-// //  */
-// // export async function applyVoucherHandler(req, res) {
-// //   const buyerId = req.user._id;
-// //   const { code, cartItems, deliveryFeeKobo = 0 } = req.body;
-
-// //   if (!code || !Array.isArray(cartItems) || cartItems.length === 0) {
-// //     return res.status(400).json({ message: 'Voucher code and cart items are required.' });
-// //   }
-
-// //   try {
-// //     const productIds = cartItems.map((i) => i.productId ?? i.product ?? i._id);
-// //     const products = await Product.find({ _id: { $in: productIds } }).populate('seller', '_id');
-// //     const productById = new Map(products.map((p) => [String(p._id), p]));
-
-// //     // Rough matched subtotal first, just to send a useful cart_kobo preview to lookup.
-// //     let roughCartKobo = 0;
-// //     for (const item of cartItems) {
-// //       const pid = item.productId?._id ?? item.product ?? item._id;
-// //       const product = productById.get(String(pid));
-// //       if (product) roughCartKobo += Math.round(product.price * item.quantity * NGN_TO_KOBO);
-// //     }
-
-// //     const voucher = await lookupVoucher(code, roughCartKobo);
-// //     if (!voucher || voucher.valid !== true) {
-// //       return res.status(422).json({ message: voucher?.reason || 'This voucher is invalid or has expired.' });
-// //     }
-
-// //     const matchedItems = [];
-// //     let matchedSubtotalKobo = 0;
-// //     let unmatchedSubtotalKobo = 0;
-
-// //     for (const item of cartItems) {
-// //       const pid = item.productId?._id ?? item.product ?? item._id;
-// //       const product = productById.get(String(pid));
-// //       if (!product) continue;
-
-// //       const lineSubtotalKobo = Math.round(product.price * item.quantity * NGN_TO_KOBO);
-
-// //       if (productMatchesVoucherCategory(product, voucher.category)) {
-// //         matchedItems.push({
-// //           product: product._id,
-// //           seller: product.seller?._id || product.seller,
-// //           name: product.name,
-// //           quantity: item.quantity,
-// //           subtotalKobo: lineSubtotalKobo,
-// //         });
-// //         matchedSubtotalKobo += lineSubtotalKobo;
-// //       } else {
-// //         unmatchedSubtotalKobo += lineSubtotalKobo;
-// //       }
-// //     }
-
-// //     if (matchedItems.length === 0) {
-// //       return res.status(422).json({
-// //         message: `This voucher only applies to "${voucher.category}" items, and none are in your cart.`,
-// //       });
-// //     }
-
-// //     const orderReference = genOrderReference();
-   
-// //     const reservation = await reserveVoucherCheckout({
-// //       code: voucher.code,
-// //       cartKobo: matchedSubtotalKobo,
-// //       orderReference,
-// //       category: voucher.category,
-// //     });
-    
-
-// //     const grandTotalToChargeKobo =
-// //       unmatchedSubtotalKobo + reservation.amount_to_charge_kobo + Math.round(deliveryFeeKobo);
-
-// //     const record = await VoucherRedemption.create({
-// //       buyer: buyerId,
-// //       code: voucher.code,
-// //       voucherCategory: voucher.category,
-// //       voucherType: voucher.type,
-// //       orderReference,
-// //       redemptionReference: reservation.redemption_reference,
-// //       matchedItems,
-// //       unmatchedSubtotalKobo,
-// //       matchedSubtotalKobo,
-// //       discountKobo: reservation.discount_kobo,
-// //       amountToChargeKobo: reservation.amount_to_charge_kobo,
-// //       deliveryFeeKobo: Math.round(deliveryFeeKobo),
-// //       grandTotalToChargeKobo,
-// //       status: 'reserved',
-// //       reservedExpiresAt: reservation.expires_at,
-// //     });
-
-// //     return res.json({
-// //       redemptionId: record._id,
-// //       redemptionReference: reservation.redemption_reference,
-// //       matchedItems: matchedItems.map((m) => ({ name: m.name, quantity: m.quantity, subtotalKobo: m.subtotalKobo })),
-// //       unmatchedSubtotalKobo,
-// //       discountKobo: reservation.discount_kobo,
-// //       amountToChargeKobo: reservation.amount_to_charge_kobo,
-// //       deliveryFeeKobo: Math.round(deliveryFeeKobo),
-// //       grandTotalToChargeKobo,
-// //       grandTotalToChargeNaira: grandTotalToChargeKobo / NGN_TO_KOBO,
-// //       expiresAt: reservation.expires_at,
-// //     });
-// //   } catch (err) {
-// //     const walletMessage = err.response?.data?.error;
-// //     console.error('applyVoucherHandler error:', err.response?.status, walletMessage || err.message);
-// //     return res.status(err.response?.status || 500).json({
-// //       message: walletMessage || 'hey!!!!, Could not apply this voucher right now.',
-// //     });
-// //   }
-// // }
-
-// // /**
-// //  * POST /api/vouchers/release
-// //  * Body: { redemptionReference }
-// //  * Called when the buyer hits "Back" / closes the modal before paying.
-// //  */
-// // export async function releaseVoucherHandler(req, res) {
-// //   const { redemptionReference } = req.body;
-// //   if (!redemptionReference) return res.status(400).json({ message: 'redemptionReference is required.' });
-
-// //   try {
-// //     await releaseVoucherRedemption(redemptionReference);
-// //     await VoucherRedemption.findOneAndUpdate(
-// //       { redemptionReference, buyer: req.user._id, status: 'reserved' },
-// //       { status: 'released', releasedAt: new Date() }
-// //     );
-// //     return res.json({ status: true, message: 'Voucher reservation released.' });
-// //   } catch (err) {
-// //     console.error('releaseVoucherHandler error:', err.response?.data || err.message);
-// //     return res.status(err.response?.status || 500).json({ message: 'Could not release reservation.' });
-// //   }
-// // }
-
-// // /**
-// //  * POST /api/vouchers/confirm
-// //  * Body: { redemptionReference, paystackReference, fulfillment: {...}, notes }
-// //  *
-// //  * Called after the frontend's Paystack popup reports success. Re-verifies
-// //  * the charge server-side before doing anything irreversible — never trust
-// //  * a client-reported "payment succeeded".
-// //  */
-// // export async function confirmVoucherHandler(req, res) {
-// //   const { redemptionReference, paystackReference, fulfillment, notes } = req.body;
-// //   if (!redemptionReference || !paystackReference) {
-// //     return res.status(400).json({ message: 'redemptionReference and paystackReference are required.' });
-// //   }
-
-// //   const record = await VoucherRedemption.findOne({
-// //     redemptionReference,
-// //     buyer: req.user._id,
-// //     status: 'reserved',
-// //   }).populate('matchedItems.product matchedItems.seller');
-
-// //   if (!record) {
-// //     return res.status(404).json({ message: 'No pending voucher reservation found for this reference.' });
-// //   }
-
-// //   try {
-// //     // 1. Verify the Paystack charge server-side (same secret-key verify
-// //     //    call your existing checkout flow already does — reuse that
-// //     //    helper if you have one; shown inline here for completeness).
-// //     const paystackSecret = process.env.PAYSTACK_LIVE_MODE
-// //       ? process.env.PAYSTACK_LIVE_SECRET_KEY
-// //       : process.env.PAYSTACK_SECRET_KEY;
-
-// //     const verifyRes = await axios.get(
-// //       `https://api.paystack.co/transaction/verify/${encodeURIComponent(paystackReference)}`,
-// //       { headers: { Authorization: `Bearer ${paystackSecret}` } }
-// //     );
-// //     const tx = verifyRes.data?.data;
-// //     const expectedAmountKobo = record.grandTotalToChargeKobo;
-
-// //     if (tx?.status !== 'success' || tx?.amount !== expectedAmountKobo) {
-// //       return res.status(422).json({ message: 'Payment verification failed.' });
-// //     }
-
-// //     // 2. Only now confirm the wallet-side reservation — this is the call
-// //     //    that actually credits the platform's Essential Wallet account.
-// //     await confirmVoucherRedemption(redemptionReference);
-
-// //     // 3. Build order items exactly as a normal order would — full price,
-// //     //    normal platformFee/sellerAmount math. The seller is unaffected
-// //     //    by the voucher; the buyer just paid less, funded by the wallet
-// //     //    credit from step 2.
-// //     const items = record.matchedItems.map((m) => {
-// //       const subtotal = m.subtotalKobo / NGN_TO_KOBO;
-// //       const platformFee = +(subtotal * 0.01).toFixed(2); // adjust to your real platform-fee rate
-// //       return {
-// //         product: m.product,
-// //         seller: m.seller,
-// //         name: m.name,
-// //         quantity: m.quantity,
-// //         price: subtotal / m.quantity,
-// //         subtotal,
-// //         platformFee,
-// //         sellerAmount: subtotal - platformFee,
-// //       };
-// //     });
-
-// //     const order = await Order.create({
-// //       buyer: req.user._id,
-// //       seller: items[0]?.seller, // adjust if you support true multi-seller carts elsewhere
-// //       items,
-// //       fulfillmentType: fulfillment?.fulfillmentType || 'delivery',
-// //       pickup: fulfillment?.pickup,
-// //       delivery: fulfillment?.delivery,
-// //       transportFee: record.deliveryFeeKobo / NGN_TO_KOBO,
-// //       paymentMethod: 'online',
-// //       paymentStatus: 'paid',
-// //       paystackReference,
-// //       status: 'confirmed',
-// //       totalAmount: record.grandTotalToChargeKobo / NGN_TO_KOBO,
-// //       notes,
-// //       voucherUsed: {
-// //         code: record.code,
-// //         category: record.voucherCategory,
-// //         redemptionReference: record.redemptionReference,
-// //         discountAmountKobo: record.discountKobo,
-// //         matchedItems: record.matchedItems,
-// //       },
-// //     });
-
-// //     record.status = 'confirmed';
-// //     record.confirmedAt = new Date();
-// //     record.order = order._id;
-// //     record.paystackReference = paystackReference;
-// //     await record.save();
-
-// //     return res.json({ status: true, order });
-// //   } catch (err) {
-// //     console.error('confirmVoucherHandler error:', err.response?.data || err.message);
-// //     record.status = 'failed';
-// //     await record.save();
-// //     return res.status(err.response?.status || 500).json({
-// //       message: err.response?.data?.error || 'Could not confirm this order.',
-// //     });
-// //   }
-// // }
-
-// // /**
-// //  * GET /api/admin/vouchers/orders
-// //  * Admin-only. Every order that used a voucher, with the matched
-// //  * seller(s) and discount breakdown visible.
-// //  */
-// // export async function adminListVoucherOrdersHandler(req, res) {
-// //   if (!req.user.isAdmin) return res.status(403).json({ message: 'Admin only.' });
-
-// //   const orders = await Order.find({ 'voucherUsed.code': { $exists: true } })
-// //     .populate('buyer', 'firstName lastName email phoneNumber')
-// //     .populate('voucherUsed.matchedItems.seller', 'firstName lastName email businessProfile.businessName')
-// //     .populate('voucherUsed.matchedItems.product', 'name category')
-// //     .sort({ createdAt: -1 });
-
-// //   return res.json({ status: true, data: orders });
-// // }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-// // server/controllers/voucherController.js
-// //
-// // Deliberately isolated from checkoutController.js — nothing here writes
-// // to the cart, and the normal checkout flow never calls into this file.
-// // The buyer only reaches this code by opening the "Use Voucher" modal.
-// //
-// // Redemption is now merchant-key + OTP (see docs): request-otp -> apply
-// // (verifies the OTP and reserves) -> confirm (after Paystack succeeds) /
-// // release (if the buyer backs out).
-// import Product from '../models/sellers/product.js';
-// import Order from '../models/order/Order.js';
-// import VoucherRedemption from '../models/voucherRedemption.js';
-// import {
-//   lookupVoucher,
-//   requestVoucherOtp,
-//   redeemVoucherWithOtp,
-//   confirmVoucherRedemption,
-//   releaseVoucherRedemption,
-// } from '../utills/voucherService.js';
-// import crypto from 'crypto';
-// import { productMatchesVoucherCategory } from '../utills/voucherCategorymap.js';
-
-// import axios from 'axios';
-
-// const NGN_TO_KOBO = 100;
-
-// function genOrderReference() {
-//   return `VCH-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
-// }
-
-// function getCartItemProductId(item) {
-//   const raw = item.productId?._id ?? item.productId ?? item.product ?? item._id;
-//   if (raw && typeof raw === 'object') {
-//     // Defensive: client sent a populated product object instead of a bare id.
-//     return raw._id ?? raw.id;
-//   }
-//   return raw;
-// }
-
-// /**
-//  * GET /api/vouchers/lookup/:code
-//  * Read-only peek at a voucher's category/type/status BEFORE we ever ask
-//  * for a phone number — lets the modal reject early with a clear message.
-//  */
-// export async function lookupVoucherHandler(req, res) {
-//   try {
-//     const cartKobo = req.query.cartKobo ? Number(req.query.cartKobo) : undefined;
-//     const voucher = await lookupVoucher(req.params.code, cartKobo);
-//     if (!voucher) return res.status(404).json({ message: 'Voucher not found.' });
-//     if (voucher.valid !== true) {
-//       return res.status(422).json({ message: voucher.reason || 'This voucher is not usable right now.' });
-//     }
-//     return res.json({
-//       code: voucher.code,
-//       type: voucher.type,
-//       category: voucher.category,
-//       amount_kobo: voucher.amount_kobo,
-//       percentage: voucher.percentage,
-//       preview_value_kobo: voucher.preview_value_kobo,
-//       uses_remaining: voucher.uses_remaining,
-//       expires_at: voucher.expires_at,
-//     });
-//   } catch (err) {
-//     const status = err.response?.status;
-//     if (status === 404) return res.status(404).json({ message: 'Voucher not found.' });
-//     console.error('lookupVoucherHandler error:', status, err.response?.data || err.message);
-//     return res.status(500).json({ message: 'Could not look up voucher right now.' });
-//   }
-// }
-
-// /**
-//  * POST /api/vouchers/:code/request-otp
-//  * Body: { phone }
-//  *
-//  * Step 1 of the merchant/OTP flow. Texts the shopper's Essential Wallet
-//  * phone a 6-digit code and returns the opaque otp_reference the client
-//  * needs for the next step. Rate-limited on the wallet side per merchant
-//  * key and per phone number — surface 429s as-is.
-//  */
-// export async function requestVoucherOtpHandler(req, res) {
-//   const { code } = req.params;
-//   const { phone } = req.body;
-
-//   if (!phone) {
-//     return res.status(400).json({ message: 'A phone number is required.' });
-//   }
-
-//   try {
-//     const result = await requestVoucherOtp(code, phone);
-//     return res.json({
-//       otpReference: result.otp_reference,
-//       expiresAt: result.expires_at,
-//     });
-//   } catch (err) {
-//     console.log('I am here boss')
-//     const status = err.response?.status;
-//     const message = err.response?.data?.error;
-//     console.error('requestVoucherOtpHandler error:', status, message || err.message);
-//     return res.status(status || 500).json({ message: message || 'Could not send a verification code right now.' });
-//   }
-// }
-
-// /**
-//  * POST /api/vouchers/apply
-//  * Body: { code, otpReference, otp, cartItems: [{ productId, quantity }], deliveryFeeKobo }
-//  *
-//  * Step 2. Re-derives matched items from the buyer's actual cart on the
-//  * server (never trusts client-sent prices/category), then verifies the
-//  * OTP and reserves the discount. No money moves yet.
-//  */
-// export async function applyVoucherHandler(req, res) {
-//   const buyerId = req.user._id;
-//   const { code, otpReference, otp, cartItems, deliveryFeeKobo = 0 } = req.body;
-
-//   if (!code || !otpReference || !otp) {
-//     return res.status(400).json({ message: 'code, otpReference and otp are required.' });
-//   }
-//   if (!Array.isArray(cartItems) || cartItems.length === 0) {
-//     return res.status(400).json({ message: 'Voucher code and cart items are required.' });
-//   }
-
-//   try {
-//     const productIds = cartItems.map(getCartItemProductId);
-//     const products = await Product.find({ _id: { $in: productIds } }).populate('seller', '_id');
-//     const productById = new Map(products.map((p) => [String(p._id), p]));
-
-//     // Rough matched subtotal first, just to send a useful cart_kobo preview to lookup.
-//     let roughCartKobo = 0;
-//     for (const item of cartItems) {
-//       const pid = getCartItemProductId(item);
-//       const product = productById.get(String(pid));
-//       if (product) roughCartKobo += Math.round(product.price * item.quantity * NGN_TO_KOBO);
-//     }
-
-//     // Re-check validity/category server-side — never trust the client for this.
-//     const voucher = await lookupVoucher(code, roughCartKobo);
-//     if (!voucher || voucher.valid !== true) {
-//       return res.status(422).json({ message: voucher?.reason || 'This voucher is invalid or has expired.' });
-//     }
-
-//     const matchedItems = [];
-//     let matchedSubtotalKobo = 0;
-//     let unmatchedSubtotalKobo = 0;
-
-//     for (const item of cartItems) {
-//       const pid = getCartItemProductId(item);
-//       const product = productById.get(String(pid));
-//       if (!product) continue;
-
-//       const lineSubtotalKobo = Math.round(product.price * item.quantity * NGN_TO_KOBO);
-
-//       if (productMatchesVoucherCategory(product, voucher.category)) {
-//         matchedItems.push({
-//           product: product._id,
-//           seller: product.seller?._id || product.seller,
-//           name: product.name,
-//           quantity: item.quantity,
-//           subtotalKobo: lineSubtotalKobo,
-//         });
-//         matchedSubtotalKobo += lineSubtotalKobo;
-//       } else {
-//         unmatchedSubtotalKobo += lineSubtotalKobo;
-//       }
-//     }
-
-//     if (matchedItems.length === 0) {
-//       return res.status(422).json({
-//         message: `This voucher only applies to "${voucher.category}" items, and none are in your cart.`,
-//       });
-//     }
-
-//     const orderReference = genOrderReference();
-
-//     // Step 2 of the merchant/OTP flow — verifies the OTP and reserves the
-//     // discount. No money moves yet.
-//     const reservation = await redeemVoucherWithOtp({
-//       otpReference,
-//       otp,
-//       cartKobo: matchedSubtotalKobo,
-//       category: voucher.category,
-//       orderReference,
-//     });
-
-//     const grandTotalToChargeKobo =
-//       unmatchedSubtotalKobo + reservation.amount_to_charge_kobo + Math.round(deliveryFeeKobo);
-
-//     const record = await VoucherRedemption.create({
-//       buyer: buyerId,
-//       code: voucher.code,
-//       voucherCategory: voucher.category,
-//       voucherType: voucher.type,
-//       orderReference,
-//       redemptionReference: reservation.redemption_reference,
-//       matchedItems,
-//       unmatchedSubtotalKobo,
-//       matchedSubtotalKobo,
-//       discountKobo: reservation.discount_kobo,
-//       amountToChargeKobo: reservation.amount_to_charge_kobo,
-//       deliveryFeeKobo: Math.round(deliveryFeeKobo),
-//       grandTotalToChargeKobo,
-//       status: 'reserved',
-//       reservedExpiresAt: reservation.expires_at,
-//     });
-
-//     return res.json({
-//       redemptionId: record._id,
-//       redemptionReference: reservation.redemption_reference,
-//       matchedItems: matchedItems.map((m) => ({ name: m.name, quantity: m.quantity, subtotalKobo: m.subtotalKobo })),
-//       unmatchedSubtotalKobo,
-//       discountKobo: reservation.discount_kobo,
-//       amountToChargeKobo: reservation.amount_to_charge_kobo,
-//       deliveryFeeKobo: Math.round(deliveryFeeKobo),
-//       grandTotalToChargeKobo,
-//       grandTotalToChargeNaira: grandTotalToChargeKobo / NGN_TO_KOBO,
-//       expiresAt: reservation.expires_at,
-//     });
-//   } catch (err) {
-//     const walletMessage = err.response?.data?.error;
-//     console.error('applyVoucherHandler error:', err.response?.status, walletMessage || err.message);
-//     return res.status(err.response?.status || 500).json({
-//       message: walletMessage || 'Could not apply this voucher right now.',
-//     });
-//   }
-// }
-
-// /**
-//  * POST /api/vouchers/release
-//  * Body: { redemptionReference }
-//  * Called when the buyer hits "Back" / closes the modal before paying.
-//  */
-// export async function releaseVoucherHandler(req, res) {
-//   const { redemptionReference } = req.body;
-//   if (!redemptionReference) return res.status(400).json({ message: 'redemptionReference is required.' });
-
-//   try {
-//     await releaseVoucherRedemption(redemptionReference);
-//     await VoucherRedemption.findOneAndUpdate(
-//       { redemptionReference, buyer: req.user._id, status: 'reserved' },
-//       { status: 'released', releasedAt: new Date() }
-//     );
-//     return res.json({ status: true, message: 'Voucher reservation released.' });
-//   } catch (err) {
-//     console.error('releaseVoucherHandler error:', err.response?.data || err.message);
-//     return res.status(err.response?.status || 500).json({ message: 'Could not release reservation.' });
-//   }
-// }
-
-// /**
-//  * POST /api/vouchers/confirm
-//  * Body: { redemptionReference, paystackReference, fulfillment: {...}, notes }
-//  *
-//  * Called after the frontend's Paystack popup reports success. Re-verifies
-//  * the charge server-side before doing anything irreversible — never trust
-//  * a client-reported "payment succeeded".
-//  */
-// export async function confirmVoucherHandler(req, res) {
-//   const { redemptionReference, paystackReference, fulfillment, notes } = req.body;
-//   if (!redemptionReference || !paystackReference) {
-//     return res.status(400).json({ message: 'redemptionReference and paystackReference are required.' });
-//   }
-
-//   const record = await VoucherRedemption.findOne({
-//     redemptionReference,
-//     buyer: req.user._id,
-//     status: 'reserved',
-//   }).populate('matchedItems.product matchedItems.seller');
-
-//   if (!record) {
-//     return res.status(404).json({ message: 'No pending voucher reservation found for this reference.' });
-//   }
-
-//   try {
-//     // 1. Verify the Paystack charge server-side.
-//     const paystackSecret = process.env.PAYSTACK_LIVE_MODE
-//       ? process.env.PAYSTACK_LIVE_SECRET_KEY
-//       : process.env.PAYSTACK_SECRET_KEY;
-
-//     const verifyRes = await axios.get(
-//       `https://api.paystack.co/transaction/verify/${encodeURIComponent(paystackReference)}`,
-//       { headers: { Authorization: `Bearer ${paystackSecret}` } }
-//     );
-//     const tx = verifyRes.data?.data;
-//     const expectedAmountKobo = record.grandTotalToChargeKobo;
-
-//     if (tx?.status !== 'success' || tx?.amount !== expectedAmountKobo) {
-//       return res.status(422).json({ message: 'Payment verification failed.' });
-//     }
-
-//     // 2. Only now confirm the reservation — this is the call that
-//     //    actually credits the voucher's merchant wallet.
-//     await confirmVoucherRedemption(redemptionReference);
-
-//     // 3. Build order items exactly as a normal order would.
-//     const items = record.matchedItems.map((m) => {
-//       const subtotal = m.subtotalKobo / NGN_TO_KOBO;
-//       const platformFee = +(subtotal * 0.01).toFixed(2); // adjust to your real platform-fee rate
-//       return {
-//         product: m.product,
-//         seller: m.seller,
-//         name: m.name,
-//         quantity: m.quantity,
-//         price: subtotal / m.quantity,
-//         subtotal,
-//         platformFee,
-//         sellerAmount: subtotal - platformFee,
-//       };
-//     });
-
-//     const order = await Order.create({
-//       buyer: req.user._id,
-//       seller: items[0]?.seller, // adjust if you support true multi-seller carts elsewhere
-//       items,
-//       fulfillmentType: fulfillment?.fulfillmentType || 'delivery',
-//       pickup: fulfillment?.pickup,
-//       delivery: fulfillment?.delivery,
-//       transportFee: record.deliveryFeeKobo / NGN_TO_KOBO,
-//       paymentMethod: 'online',
-//       paymentStatus: 'paid',
-//       paystackReference,
-//       status: 'confirmed',
-//       totalAmount: record.grandTotalToChargeKobo / NGN_TO_KOBO,
-//       notes,
-//       voucherUsed: {
-//         code: record.code,
-//         category: record.voucherCategory,
-//         redemptionReference: record.redemptionReference,
-//         discountAmountKobo: record.discountKobo,
-//         matchedItems: record.matchedItems,
-//       },
-//     });
-
-//     record.status = 'confirmed';
-//     record.confirmedAt = new Date();
-//     record.order = order._id;
-//     record.paystackReference = paystackReference;
-//     await record.save();
-
-//     return res.json({ status: true, order });
-//   } catch (err) {
-//     console.error('confirmVoucherHandler error:', err.response?.data || err.message);
-//     record.status = 'failed';
-//     await record.save();
-//     return res.status(err.response?.status || 500).json({
-//       message: err.response?.data?.error || 'Could not confirm this order.',
-//     });
-//   }
-// }
-
-// /**
-//  * GET /api/admin/vouchers/orders
-//  * Admin-only.
-//  */
-// export async function adminListVoucherOrdersHandler(req, res) {
-//   if (!req.user.isAdmin) return res.status(403).json({ message: 'Admin only.' });
-
-//   const orders = await Order.find({ 'voucherUsed.code': { $exists: true } })
-//     .populate('buyer', 'firstName lastName email phoneNumber')
-//     .populate('voucherUsed.matchedItems.seller', 'firstName lastName email businessProfile.businessName')
-//     .populate('voucherUsed.matchedItems.product', 'name category')
-//     .sort({ createdAt: -1 });
-
-//   return res.json({ status: true, data: orders });
-// }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -1202,3 +420,632 @@ export async function checkoutWithVoucher(req, res) {
     return res.status(500).json({ message: err.message || "Voucher checkout failed." });
   }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/**
+ * @swagger
+ * tags:
+ *   - name: Vouchers
+ *     description: >
+ *       Voucher funding, redemption and checkout. Mounted at `/api/vouchers`. All routes
+ *       require a logged-in user except `/webhook`, which is authenticated by Paystack's
+ *       signature header.
+ *
+ * components:
+ *   schemas:
+ *     VoucherMatchedItem:
+ *       type: object
+ *       properties:
+ *         product:
+ *           type: string
+ *           description: Product ID
+ *           example: 64f1c2a9e4b0a1b2c3d4e5f6
+ *         seller:
+ *           type: string
+ *           description: Seller (User) ID
+ *         name:
+ *           type: string
+ *           example: Jollof Rice Pack
+ *         quantity:
+ *           type: integer
+ *           example: 2
+ *         subtotalKobo:
+ *           type: integer
+ *           example: 800000
+ *         amountCoveredKobo:
+ *           type: integer
+ *           description: Portion of the discount allocated to this item (set on redemption records)
+ *           example: 250000
+ *     VoucherRedemption:
+ *       type: object
+ *       properties:
+ *         user:
+ *           description: User ID, or a populated user object on the creator endpoints
+ *           oneOf:
+ *             - type: string
+ *             - type: object
+ *               properties:
+ *                 firstName:
+ *                   type: string
+ *                 lastName:
+ *                   type: string
+ *                 username:
+ *                   type: string
+ *                 email:
+ *                   type: string
+ *         allocatedShareKobo:
+ *           type: integer
+ *           example: 500000
+ *         amountUsedKobo:
+ *           type: integer
+ *           example: 500000
+ *         matchedItems:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/VoucherMatchedItem'
+ *         order:
+ *           type: string
+ *           description: Order ID created with this redemption
+ *         usedAt:
+ *           type: string
+ *           format: date-time
+ *     Voucher:
+ *       type: object
+ *       properties:
+ *         _id:
+ *           type: string
+ *           example: 64f1c2a9e4b0a1b2c3d4e5aa
+ *         code:
+ *           type: string
+ *           description: Redeemable code. Only set after payment succeeds.
+ *           example: EROOT-7K2M9Q
+ *         category:
+ *           type: string
+ *           description: One of the configured voucher categories
+ *           example: food
+ *         createdBy:
+ *           type: string
+ *           description: Creator's user ID
+ *         totalAmountKobo:
+ *           type: integer
+ *           example: 1000000
+ *         numberOfUsers:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 10
+ *           example: 2
+ *         perUserShareKobo:
+ *           type: integer
+ *           description: floor(totalAmountKobo / numberOfUsers)
+ *           example: 500000
+ *         expiresAt:
+ *           type: string
+ *           format: date-time
+ *         status:
+ *           type: string
+ *           enum: [pending_payment, active, fully_redeemed, cancelled]
+ *         paymentStatus:
+ *           type: string
+ *           enum: [pending, paid, failed]
+ *         paystackReference:
+ *           type: string
+ *           example: VCHPAY-1731974400000-A1B2C3D4
+ *         paystackAccessCode:
+ *           type: string
+ *         paidAt:
+ *           type: string
+ *           format: date-time
+ *         redemptions:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/VoucherRedemption'
+ *         createdAt:
+ *           type: string
+ *           format: date-time
+ *     CreateVoucherRequest:
+ *       type: object
+ *       required: [category, amount, numberOfUsers, expiresAt]
+ *       properties:
+ *         category:
+ *           type: string
+ *           description: Must be one of the configured voucher categories
+ *           example: food
+ *         amount:
+ *           type: number
+ *           minimum: 500
+ *           description: Total voucher value in **naira**
+ *           example: 10000
+ *         numberOfUsers:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 10
+ *           description: How many people can redeem a share of this voucher
+ *           example: 2
+ *         expiresAt:
+ *           type: string
+ *           format: date-time
+ *           description: Must be in the future
+ *           example: 2026-12-31T23:59:59.000Z
+ *     VoucherCartItem:
+ *       type: object
+ *       required: [product, price, quantity]
+ *       properties:
+ *         product:
+ *           type: object
+ *           description: >
+ *             Product object (e.g. a populated cart item). It **must contain `_id`**; a bare
+ *             ID string will not match any product.
+ *           properties:
+ *             _id:
+ *               type: string
+ *               example: 64f1c2a9e4b0a1b2c3d4e5f6
+ *         name:
+ *           type: string
+ *           example: Jollof Rice Pack
+ *         price:
+ *           type: number
+ *           description: Unit price in naira
+ *           example: 4000
+ *         quantity:
+ *           type: integer
+ *           example: 2
+ *     ValidateVoucherRequest:
+ *       type: object
+ *       required: [code, cartItems]
+ *       properties:
+ *         code:
+ *           type: string
+ *           description: Case-insensitive; trimmed and upper-cased server-side
+ *           example: EROOT-7K2M9Q
+ *         cartItems:
+ *           type: array
+ *           minItems: 1
+ *           items:
+ *             $ref: '#/components/schemas/VoucherCartItem'
+ *     ValidateVoucherResponse:
+ *       type: object
+ *       properties:
+ *         valid:
+ *           type: boolean
+ *           example: true
+ *         category:
+ *           type: string
+ *           example: food
+ *         allocatedShareKobo:
+ *           type: integer
+ *           description: This user's full share of the voucher
+ *           example: 500000
+ *         discountKobo:
+ *           type: integer
+ *           description: min(share, subtotal of qualifying items)
+ *           example: 500000
+ *         matchedItems:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/VoucherMatchedItem'
+ *     VoucherCheckoutRequest:
+ *       type: object
+ *       required: [code, cart]
+ *       properties:
+ *         code:
+ *           type: string
+ *           example: EROOT-7K2M9Q
+ *         deliveryFeeKobo:
+ *           type: integer
+ *           default: 0
+ *           description: Delivery fee in **kobo**. Ignored unless fulfillmentType is `delivery`.
+ *           example: 150000
+ *         cart:
+ *           type: object
+ *           required: [items]
+ *           properties:
+ *             items:
+ *               type: array
+ *               minItems: 1
+ *               items:
+ *                 $ref: '#/components/schemas/VoucherCartItem'
+ *             fulfillmentType:
+ *               type: string
+ *               enum: [pickup, delivery]
+ *             paymentMethod:
+ *               type: string
+ *               enum: [online, on_delivery]
+ *               description: >
+ *                 Used only when part of the total remains after the voucher. Defaults to
+ *                 `online`; a fully covered order is always recorded as `online` / `paid`.
+ *             pickup:
+ *               type: object
+ *               additionalProperties: true
+ *               description: Pickup details copied onto the order
+ *             delivery:
+ *               type: object
+ *               additionalProperties: true
+ *               description: Delivery details (e.g. address) copied onto the order
+ *     VoucherCheckoutResponse:
+ *       type: object
+ *       properties:
+ *         order:
+ *           allOf:
+ *             - $ref: '#/components/schemas/CheckoutOrder'
+ *             - type: object
+ *               properties:
+ *                 voucherUsed:
+ *                   type: object
+ *                   properties:
+ *                     code:
+ *                       type: string
+ *                     category:
+ *                       type: string
+ *                     redemptionReference:
+ *                       type: string
+ *                     discountAmountKobo:
+ *                       type: integer
+ *                     matchedItems:
+ *                       type: array
+ *                       items:
+ *                         $ref: '#/components/schemas/VoucherMatchedItem'
+ *         paymentUrl:
+ *           type: string
+ *           nullable: true
+ *           description: Paystack URL for the remaining balance. Null when nothing is left to pay online.
+ *           example: https://checkout.paystack.com/abc123xyz
+ *         discountAppliedKobo:
+ *           type: integer
+ *           example: 500000
+ *
+ * /api/vouchers:
+ *   post:
+ *     summary: Create a voucher (starts Paystack payment)
+ *     description: |
+ *       Creates a voucher in `pending_payment` state and initializes a Paystack
+ *       transaction for the full voucher amount. The voucher gets its redeemable `code`
+ *       and becomes `active` only after payment is confirmed (via `/verify/{reference}`
+ *       or the webhook).
+ *
+ *       The creator's account must have an email on file.
+ *     tags: [Vouchers]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/CreateVoucherRequest'
+ *     responses:
+ *       201:
+ *         description: Voucher created; redirect the user to `authorizationUrl` to pay
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 voucher:
+ *                   $ref: '#/components/schemas/Voucher'
+ *                 authorizationUrl:
+ *                   type: string
+ *                   example: https://checkout.paystack.com/abc123xyz
+ *                 reference:
+ *                   type: string
+ *                   example: VCHPAY-1731974400000-A1B2C3D4
+ *       400:
+ *         description: |
+ *           Validation error: invalid category, amount below ₦500, numberOfUsers outside 1-10,
+ *           invalid or past expiry date, or no email on the account.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid authentication token
+ *       500:
+ *         description: Server or Paystack error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *
+ * /api/vouchers/verify/{reference}:
+ *   get:
+ *     summary: Verify voucher payment
+ *     description: |
+ *       Called by the frontend payment-callback page. Verifies the Paystack transaction,
+ *       checks the amount matches, generates the voucher `code`, and activates the voucher.
+ *       Idempotent: if the webhook already confirmed payment, the voucher is returned as is.
+ *     tags: [Vouchers]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: reference
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: The `paystackReference` returned by voucher creation
+ *         example: VCHPAY-1731974400000-A1B2C3D4
+ *     responses:
+ *       200:
+ *         description: Payment confirmed; voucher is active
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 voucher:
+ *                   $ref: '#/components/schemas/Voucher'
+ *       400:
+ *         description: Payment was not successful, or the paid amount does not match
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               notSuccessful:
+ *                 value:
+ *                   message: Payment was not successful.
+ *               mismatch:
+ *                 value:
+ *                   message: Amount mismatch — please contact support.
+ *       401:
+ *         description: Missing or invalid authentication token
+ *       404:
+ *         description: No voucher with that reference
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Server or Paystack error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *
+ * /api/vouchers/webhook:
+ *   post:
+ *     summary: Paystack webhook (voucher funding)
+ *     description: |
+ *       Called by Paystack, **not by the frontend**. No bearer token; the request is
+ *       authenticated by an HMAC-SHA512 signature in `x-paystack-signature`, computed over
+ *       the raw request body with the Paystack secret key.
+ *
+ *       On a `charge.success` event whose amount matches the voucher, the voucher is
+ *       activated and its code generated. All other events are acknowledged and ignored.
+ *       Internal errors are logged but still acknowledged with 200 so Paystack does not retry.
+ *
+ *       This route needs the raw body (`express.raw`) and must be registered before any
+ *       global `express.json()` middleware.
+ *     tags: [Vouchers]
+ *     security: []
+ *     parameters:
+ *       - in: header
+ *         name: x-paystack-signature
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: HMAC-SHA512 of the raw body using the Paystack secret key
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               event:
+ *                 type: string
+ *                 example: charge.success
+ *               data:
+ *                 type: object
+ *                 additionalProperties: true
+ *                 properties:
+ *                   reference:
+ *                     type: string
+ *                     example: VCHPAY-1731974400000-A1B2C3D4
+ *                   amount:
+ *                     type: integer
+ *                     description: Amount in kobo
+ *                     example: 1000000
+ *     responses:
+ *       200:
+ *         description: Event acknowledged (also returned if processing failed internally)
+ *       401:
+ *         description: Invalid signature
+ *
+ * /api/vouchers/mine:
+ *   get:
+ *     summary: List vouchers I created
+ *     description: Returns the caller's vouchers, newest first, with redeemers and matched sellers populated.
+ *     tags: [Vouchers]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: The caller's vouchers
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 vouchers:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/Voucher'
+ *       401:
+ *         description: Missing or invalid authentication token
+ *       500:
+ *         description: Server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *
+ * /api/vouchers/mine/{id}:
+ *   get:
+ *     summary: Get one of my vouchers with usage history
+ *     description: Only returns the voucher if the caller created it. Redemptions include the user, product and seller details.
+ *     tags: [Vouchers]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Voucher ID
+ *         example: 64f1c2a9e4b0a1b2c3d4e5aa
+ *     responses:
+ *       200:
+ *         description: The voucher
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 voucher:
+ *                   $ref: '#/components/schemas/Voucher'
+ *       401:
+ *         description: Missing or invalid authentication token
+ *       404:
+ *         description: Voucher not found, or not created by the caller
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       500:
+ *         description: Server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *
+ * /api/vouchers/validate:
+ *   post:
+ *     summary: Preview a voucher against a cart (no side effects)
+ *     description: |
+ *       Checks whether the caller can use a voucher on the given cart and returns the
+ *       discount they would get. Nothing is reserved or changed.
+ *
+ *       A voucher is usable when it is paid and not cancelled, not expired, not already
+ *       used by this user, not fully redeemed, and at least one cart item matches its
+ *       category. The discount is the lesser of the user's share and the subtotal of the
+ *       matching items.
+ *     tags: [Vouchers]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/ValidateVoucherRequest'
+ *     responses:
+ *       200:
+ *         description: Voucher is usable on this cart
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ValidateVoucherResponse'
+ *       400:
+ *         description: Missing input, or the voucher cannot be used
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *             examples:
+ *               invalidCode:
+ *                 value:
+ *                   message: Invalid voucher code.
+ *               expired:
+ *                 value:
+ *                   message: This voucher has expired.
+ *               alreadyUsed:
+ *                 value:
+ *                   message: You have already used this voucher.
+ *               fullyRedeemed:
+ *                 value:
+ *                   message: This voucher has already been fully redeemed.
+ *               noMatch:
+ *                 value:
+ *                   message: This voucher can only be used for "food" related items, and none of the items in your cart qualify.
+ *       401:
+ *         description: Missing or invalid authentication token
+ *       500:
+ *         description: Server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *
+ * /api/vouchers/checkout:
+ *   post:
+ *     summary: Check out a cart using a voucher
+ *     description: |
+ *       Applies a voucher and creates the order.
+ *
+ *       1. Re-runs the same eligibility check as `/validate`.
+ *       2. Atomically reserves the caller's redemption slot, so two simultaneous requests
+ *          can't both use the last slot or let one user redeem twice. If this was the last
+ *          slot, the voucher becomes `fully_redeemed`.
+ *       3. Creates the order with the voucher discount (`voucherUsed`) and a 1% platform fee per item.
+ *       4. If a balance remains and payment is online, initializes Paystack for the
+ *          **remaining** amount and returns `paymentUrl`. If the voucher covers everything,
+ *          the order is saved as `paymentStatus: paid` and `paymentUrl` is null.
+ *
+ *       Delivery fee is supplied in kobo via `deliveryFeeKobo`.
+ *     tags: [Vouchers]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/VoucherCheckoutRequest'
+ *     responses:
+ *       201:
+ *         description: Order created
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/VoucherCheckoutResponse'
+ *       400:
+ *         description: Missing input, or the voucher cannot be used (same messages as `/validate`)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         description: Missing or invalid authentication token
+ *       409:
+ *         description: The voucher was used up or redeemed by the caller between validation and checkout
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *             example:
+ *               message: This voucher just became unavailable (already used or fully redeemed). Please try a different voucher.
+ *       500:
+ *         description: Server or Paystack error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */

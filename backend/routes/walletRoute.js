@@ -14,6 +14,8 @@ const router = express.Router();
 // All routes are protected — user must be logged in
 router.use(verifyToken);
 
+//("/api/wallet/,...")
+
 // ── Local DB ─────────────────────────────────────────────────────
 router.post('/record',  recordTransaction);       // POST  /api/wallet/record
 router.get('/history',  getTransactionHistory);   // GET   /api/wallet/history?page=1&limit=20&type=transfer

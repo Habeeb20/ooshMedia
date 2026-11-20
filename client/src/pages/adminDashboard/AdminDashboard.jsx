@@ -56,6 +56,7 @@ import AdminRentalReports from "../../components/admin/AdminRentalReport.jsx";
 import AdminAgents from "./AdminAgent.jsx";
 import AdminAgentPayouts from "./AdminAgentPayout.jsx";
 import { useNavigate } from "react-router-dom";
+import AdminFaceVerifications from "../../components/admin/AdminFaceVerification.jsx";
 // import RewardRules from './RewardRules';
 // import Reports from './Reports';
 
@@ -88,6 +89,7 @@ const NAV = [
   { key: "products", label: "Products", icon: Package },
   { key: "orders", label: "Orders", icon: ShoppingBag },
   { key: "posts", label: "Posts", icon: FileText },
+  { key: "face", label: "Face Approval", icon: FileText },
   { key: "reports", label: "Reports", icon: FileText },
   { key: "inspection", label: "Inspection Verification", icon: FileText },
   { key: "settlement", label: "Settlement", icon: FileText },
@@ -234,6 +236,7 @@ export default function AdminDashboard() {
           {active === "products" && <ProductsTable />}
           {active === "orders" && <OrdersTable />}
           {active === "posts" && <PostsTable />}
+          {active === "face" && <AdminFaceVerifications />}
           {active === "inspection" && <AdminInspectionList />}
           {active === "settlement" && <AdminSettlements />}
           {active === "platformFee" && <AdminPlatformFeeTracker />}

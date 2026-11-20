@@ -130,43 +130,6 @@ export const getBuyerAnalytics = async (req, res) => {
   }
 };
 
-// GET /analytics/customers (seller's customer management)
-// export const getSellerCustomers = async (req, res) => {
-//   try {
-//     const txs = await Transaction.find({ seller: req.user._id, paymentStatus: 'completed' })
-//       .populate('buyer', 'firstName lastName email phoneNumber');
-
-//     const customerMap = {};
-//     for (const tx of txs) {
-//       const id = tx.buyer?._id?.toString() || tx.customerPhone || 'walk-in';
-//       if (!customerMap[id]) {
-//         customerMap[id] = {
-//           id,
-//           name: tx.buyer ? `${tx.buyer.firstName} ${tx.buyer.lastName}` : tx.customerName || 'Walk-in',
-//           email: tx.buyer?.email || null,
-//           phone: tx.buyer?.phoneNumber || tx.customerPhone || null,
-//           orders: 0,
-//           totalSpent: 0,
-//           lastOrderDate: null,
-//         };
-//       }
-//       customerMap[id].orders += 1;
-//       customerMap[id].totalSpent += tx.amount;
-//       const d = tx.createdAt;
-//       if (!customerMap[id].lastOrderDate || d > customerMap[id].lastOrderDate) {
-//         customerMap[id].lastOrderDate = d;
-//       }
-//     }
-
-//     const customers = Object.values(customerMap).sort((a, b) => b.totalSpent - a.totalSpent);
-//     res.json(customers);
-//   } catch (err) {
-//     res.status(500).json({ message: err.message });
-//   }
-// };
-
-
-
 
 
 

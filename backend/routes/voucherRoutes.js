@@ -1,25 +1,3 @@
-// import express from 'express';
-// import { verifyToken, adminOnly } from '../middleware/verifyToken.js';
-// import { lookupVoucherHandler,  applyVoucherHandler,
-//   releaseVoucherHandler,
-//   confirmVoucherHandler,
-//   adminListVoucherOrdersHandler,
-//   requestVoucherOtpHandler,} from '../controllers/voucherController.js';
-
-
-// const router = express.Router();
-
-// router.get('/lookup/:code', verifyToken, lookupVoucherHandler);
-// router.post('/redeem', verifyToken, applyVoucherHandler);
-// router.post('/vouchers/:code/redeem/request-otp', verifyToken, requestVoucherOtpHandler);
-// router.post('/release', verifyToken, releaseVoucherHandler);
-// router.post('/confirm', verifyToken, confirmVoucherHandler);
-
-// // Mount this one under your existing admin router if you prefer, e.g.
-// // app.use('/api/admin/vouchers', adminOnly, voucherAdminRouter)
-// router.get('/admin/orders', verifyToken, adminOnly, adminListVoucherOrdersHandler);
-
-// export default router;
 
 
 
@@ -51,6 +29,7 @@ router.post("/webhook", express.raw({ type: "application/json" }), paystackWebho
 
 router.use(verifyToken); // everything below requires a logged-in user
 
+//("/api/vouchers/,....")
 router.post("/", createVoucher);
 router.get("/verify/:reference", verifyVoucherPayment);
 router.get("/mine", getMyVouchers);

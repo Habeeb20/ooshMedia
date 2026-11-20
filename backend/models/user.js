@@ -22,6 +22,16 @@ const userSchema = new mongoose.Schema({
   code: { type: String, select: false },
   expiresAt: { type: Date },
   attempts: { type: Number, default: 0 },
+
+  refreshTokens: {
+  type: [{
+    tokenHash: { type: String, required: true },
+    expiresAt: { type: Date, required: true },
+    createdAt: { type: Date, default: Date.now },
+  }],
+  select: false,
+  default: [],
+},
 },
 
 
@@ -32,6 +42,25 @@ const userSchema = new mongoose.Schema({
     referralPoints: { type: Number, default: 0 },
     referralCount: { type: Number, default: 0 },
     referredBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+
+    referralPointsUsed: { type: Number, default: 0 },  // lifetime points spent
+referralValueUsed: { type: Number, default: 0 },   // lifetime Naira value of points spent
+
+// Recent earn/spend history (capped by the controller). Hidden from normal queries
+referralHistory: {
+  type: [{
+    kind: { type: String, enum: ['earned', 'redeemed'], required: true },
+    points: { type: Number, required: true },
+    reason: String,
+    purpose: String,       // e.g. 'order_discount'
+    nairaValue: Number,    // value of the points when redeemed
+    reference: String,     // idempotency key, e.g. an order id
+    referredUser: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // for 'earned'
+    createdAt: { type: Date, default: Date.now },
+  }],
+  select: false,
+  default: [],
+},
 
 
     // ==================== BLACKLIST ====================

@@ -45,6 +45,7 @@ import adminRentalRoutes from "./routes/adminRentalRoutes.js"
 import rentalReportRoutes from "./rental/routes/rentalReportRoutes.js"
 import adminAgentRoutes from "./routes/adminAgentRoutes.js"
 import agentRoutes from "./routes/agentRoutes.js"
+import faceRoutes from "./routes/faceVerificationRoutes.js"
 dotenv.config();
 connectDb();
 
@@ -90,6 +91,7 @@ app.get("/", (req, res) => {
  * Routes
  */
 app.use("/api/auth", authRoutes);
+app.use("/api/users", authRoutes);
 app.use("/api/seller", sellerRoutes);
 app.use("/api/inventory", productRoutes);
 app.use("/api/products", productRoutes);
@@ -120,7 +122,7 @@ app.use('/api/admin/rentals', adminRentalRoutes)
 app.use('/api/video-subscription', videoSubscriptionRoutes);
 app.use('/api/loyalty', loyaltyRoutes);
 app.use("/api/eauction", eauctionRoutes);
-
+app.use("/api/face-verification", faceRoutes)
   app.use('/api/vouchers', voucherRoutes);
 
 app.use('/api/agent', agentRoutes);

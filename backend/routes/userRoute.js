@@ -2,6 +2,7 @@ import express from 'express';
 import { sendOTP, verifyOtp, signup, login, forgotPassword, resetPassword, getDashboard, updateBusinessProfile, createWallet, getWalletStatus, requestEAuthOtp, verifyEAuthOtp, verifyResetOtp, storeFront } from '../controllers/userController.js';
 import {verifyToken} from "../middleware/verifyToken.js"
 import {upload} from "../middleware/multer.js"
+import { getReferralHistory, getReferralInfo, useReferralPoints } from '../controllers/userloyaltyController.js';
 const router = express.Router();
 
 router.post('/send-otp', sendOTP);
@@ -25,5 +26,10 @@ router.get('/status', verifyToken, getWalletStatus);
 
 router.post('/e-auth/request', requestEAuthOtp);
 router.post('/e-auth/verify', verifyEAuthOtp);
+
+
+router.get('/referral', verifyToken, getReferralInfo);          // code + points + usage summary
+router.get('/referral/history', verifyToken, getReferralHistory); // earned/used history (?kind=redeemed)
+router.post('/referral/redeem', verifyToken, useReferralPoints); 
 
 export default router;

@@ -5,7 +5,8 @@ import {
   checkout, verifyPayment, paystackWebhook,
   verifyDeliveryCode, getBuyerOrders, getOrderById,
   getSellerOrders,
-  estimateCheckout
+  estimateCheckout,
+  cancelOrder
 } from '../../controllers/order/orderController.js';
 
 const router = express.Router();
@@ -22,7 +23,7 @@ router.get('/my', getBuyerOrders);
 router.get('/seller', sellerOnly, getSellerOrders);
 router.post('/:orderId/verify-delivery', verifyDeliveryCode);
 router.get('/:orderId', getOrderById);
-
+router.put('/:id/cancel', cancelOrder)
 
 
 

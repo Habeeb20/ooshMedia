@@ -7,8 +7,49 @@ import { uploadVideoToS3 } from '../utills/s3BucketUpload.js';
 import { generateFallbackEmail } from './walletController.js';
 import { sendEmail } from '../utills/sendEmail.js';
 import { generateToken } from '../utills/sendEmail.js';
+import crypto from 'crypto'
 const EDIRECT_AUTH = 'https://auth.edirect.ng/api/auth/register';
 const generateOtp = () => Math.floor(1000 + Math.random() * 9000).toString(); // 4-digit
+
+
+const ACCESS_TOKEN_TTL = '15m';
+const REFRESH_TOKEN_DAYS = 30;
+const MAX_SESSIONS = 5; // devices kept per user
+
+const hashToken = (token) =>
+  crypto.createHash('sha256').update(token).digest('hex');
+
+// Creates an access + refresh token pair and stores the refresh token (hashed)
+const issueTokens = async (user) => {
+  const accessToken = jwt.sign(
+    { userId: user._id, role: user.role },
+    process.env.JWT_SECRET,
+    { expiresIn: ACCESS_TOKEN_TTL }
+  );
+
+  const refreshToken = jwt.sign(
+    { userId: user._id, jti: crypto.randomUUID() },
+    process.env.JWT_REFRESH_SECRET,
+    { expiresIn: `${REFRESH_TOKEN_DAYS}d` }
+  );
+
+  await User.updateOne(
+    { _id: user._id },
+    {
+      $push: {
+        refreshTokens: {
+          $each: [{
+            tokenHash: hashToken(refreshToken),
+            expiresAt: new Date(Date.now() + REFRESH_TOKEN_DAYS * 24 * 60 * 60 * 1000),
+          }],
+          $slice: -MAX_SESSIONS, // drops the oldest sessions beyond the cap
+        },
+      },
+    }
+  );
+
+  return { accessToken, refreshToken };
+};
 
 // Build the safe user object returned to the client
 const toClientUser = (user) => ({
@@ -287,6 +328,8 @@ const existingUser = await User.findOne({ $or: orConditions });
       referralCode: referralCode?.toUpperCase().trim()
     });
 
+    const { accessToken, refreshToken } = await issueTokens(newUser); // use newUser in signup
+
     const token = jwt.sign(
       { userId: newUser._id, role: newUser.role },
       process.env.JWT_SECRET,
@@ -306,7 +349,9 @@ const existingUser = await User.findOne({ $or: orConditions });
     res.status(201).json({
       success: true,
       message: "Account created successfully",
-      token,
+        token: accessToken,
+  refreshToken,
+
       user: {
         id: newUser._id,
         username: newUser.username,
@@ -381,11 +426,13 @@ export const login = async (req, res) => {
   });
 }
 
-    const token = jwt.sign({ userId: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
-
+    // const token = jwt.sign({ userId: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
+const { accessToken, refreshToken } = await issueTokens(user); // use newUser in signup
     res.json({
       success: true,
-      token,
+     token: accessToken,
+  refreshToken,
+
       user: {
         id: user._id,
         username: user.username,
@@ -398,6 +445,7 @@ export const login = async (req, res) => {
       }
     });
   } catch (error) {
+    console.log(error)
     res.status(500).json({ message: "Login failed" });
   }
 };
@@ -543,12 +591,14 @@ export const verifyEAuthOtp = async (req, res) => {
     user.eAuthOtp = undefined;
     await user.save({ validateBeforeSave: false });
 
-       const token = jwt.sign({ userId: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
-
+      //  const token = jwt.sign({ userId: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
+const { accessToken, refreshToken } = await issueTokens(user); // use newUser in signup
     res.status(200).json({
       success: true,
       message: 'Login successful',
-      token,
+    token: accessToken,
+  refreshToken,
+
       user: toClientUser(user),
     });
   } catch (error) {
@@ -1287,6 +1337,189 @@ export const storeFront = async (req, res) => {
 
 
 
+
+
+
+
+
+
+/**
+ * @swagger
+ * /api/auth/refresh:
+ *   post:
+ *     summary: Exchange a refresh token for a new access token and refresh token
+ *     description: >
+ *       Refresh tokens are single-use. Each successful call returns a new pair and
+ *       invalidates the old refresh token. Reusing an old refresh token revokes all
+ *       sessions for that user.
+ *     tags: [Auth]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [refreshToken]
+ *             properties:
+ *               refreshToken:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: New token pair issued
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 token:
+ *                   type: string
+ *                   description: New short-lived access token
+ *                 refreshToken:
+ *                   type: string
+ *                   description: New refresh token (replaces the old one)
+ *       400:
+ *         description: Refresh token is required
+ *       401:
+ *         description: Invalid, expired, or already-used refresh token
+ *       403:
+ *         description: Account is blocked or blacklisted
+ *       500:
+ *         description: Failed to refresh token
+ */
+export const refreshAccessToken = async (req, res) => {
+  try {
+    const { refreshToken: incoming } = req.body;
+
+    if (!incoming) {
+      return res.status(400).json({ success: false, message: 'Refresh token is required' });
+    }
+
+    let payload;
+    try {
+      payload = jwt.verify(incoming, process.env.JWT_REFRESH_SECRET);
+    } catch (err) {
+      return res.status(401).json({ success: false, message: 'Invalid or expired refresh token' });
+    }
+
+    const tokenHash = hashToken(incoming);
+
+    // Atomically remove this token. If it isn't stored, it was already used (or revoked).
+    const user = await User.findOneAndUpdate(
+      { _id: payload.userId, 'refreshTokens.tokenHash': tokenHash },
+      { $pull: { refreshTokens: { tokenHash } } }
+    );
+
+    if (!user) {
+      // Valid signature but not in the DB: possible token theft, so revoke every session
+      await User.updateOne({ _id: payload.userId }, { $set: { refreshTokens: [] } });
+      return res.status(401).json({
+        success: false,
+        message: 'Refresh token already used. Please log in again.',
+      });
+    }
+
+    if (user.isBlacklisted) {
+      return res.status(403).json({
+        success: false,
+        message: 'Your account has been blacklisted, contact us at support@estores.com',
+      });
+    }
+
+    if (user.isBlocked) {
+      return res.status(403).json({
+        success: false,
+        message: 'Your account has been blocked, contact us at support@estores.com',
+      });
+    }
+
+    const { accessToken, refreshToken: newRefreshToken } = await issueTokens(user);
+
+    res.status(200).json({
+      success: true,
+      token: accessToken,
+      refreshToken: newRefreshToken,
+    });
+  } catch (error) {
+    console.error('Refresh token error:', error);
+    res.status(500).json({ success: false, message: 'Failed to refresh token' });
+  }
+};
+
+
+/**
+ * @swagger
+ * /api/auth/logout:
+ *   post:
+ *     summary: Log out by revoking the refresh token
+ *     description: >
+ *       Does not require a bearer token, so it still works when the access token has
+ *       expired. Always returns 200 so clients can clear local state regardless.
+ *       Set `allDevices` to true to revoke every session for the user.
+ *     tags: [Auth]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [refreshToken]
+ *             properties:
+ *               refreshToken:
+ *                 type: string
+ *               allDevices:
+ *                 type: boolean
+ *                 default: false
+ *                 description: Log out of all devices
+ *     responses:
+ *       200:
+ *         description: Logged out successfully
+ *       400:
+ *         description: Refresh token is required
+ *       500:
+ *         description: Logout failed
+ */
+export const logout = async (req, res) => {
+  try {
+    const { refreshToken: incoming, allDevices } = req.body;
+
+    if (!incoming) {
+      return res.status(400).json({ success: false, message: 'Refresh token is required' });
+    }
+
+    let payload = null;
+    try {
+      // ignoreExpiration so an expired token can still be removed from the DB
+      payload = jwt.verify(incoming, process.env.JWT_REFRESH_SECRET, { ignoreExpiration: true });
+    } catch (err) {
+      // Bad signature: nothing to revoke, still treat as logged out
+    }
+
+    if (payload) {
+      const tokenHash = hashToken(incoming);
+
+      if (allDevices) {
+        // Only honoured if the token is genuinely one of the user's stored tokens
+        await User.updateOne(
+          { _id: payload.userId, 'refreshTokens.tokenHash': tokenHash },
+          { $set: { refreshTokens: [] } }
+        );
+      } else {
+        await User.updateOne(
+          { _id: payload.userId },
+          { $pull: { refreshTokens: { tokenHash } } }
+        );
+      }
+    }
+
+    res.status(200).json({ success: true, message: 'Logged out successfully' });
+  } catch (error) {
+    console.error('Logout error:', error);
+    res.status(500).json({ success: false, message: 'Logout failed' });
+  }
+};
 
 
 

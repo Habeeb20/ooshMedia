@@ -47,6 +47,8 @@ import SellerVoucherSalesPage from '../vendor/SellerVoucherSalesPage';
 import CreateVoucherPage from '../order/voucher/CreateVoucherPage';
 import VoucherHistoryPage from '../order/voucher/VoucherHistoryPage';
 import { useNavigate } from 'react-router-dom';
+import FaceLiveness from '../Faceliveness';
+import FaceVerify from '../FaceVerify';
 const Jobs = () => (
   <div className="flex flex-col items-center justify-center h-64 gap-4">
     <div className="w-16 h-16 rounded-2xl bg-rose-50 flex items-center justify-center">
@@ -94,6 +96,7 @@ const pages = {
   POS: POSPage,
   support: ContactSupport,
   cart: CartPage,
+  face: FaceVerify,
   products: ProductsGrid,
   orderBreakdown: BuyerDashboard,
   postFeedbacks: PostDashboard,
@@ -238,6 +241,7 @@ const navigate = useNavigate()
       { label: 'My Product Videos', page: 'myproductvideo' },
     { label: 'Sales analytics', page: 'customerAnalytics' },
     { label: 'Verify', page: 'IdentityVerification' },
+    { label: 'face liveness', page: 'face' },
     { label: 'Orders', page: null },
   ];
 

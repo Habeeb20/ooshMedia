@@ -19,9 +19,16 @@ import { getAdminOverview,
 import { verifyToken, adminOnly } from '../middleware/verifyToken.js';
 import { getAllSettlements, getSettlementSummary, payoutSettlement, retryPayout } from "../controllers/order/adminSettlementController.js";
 
+import {
+  listFaceVerifications,
+  getFaceVerificationById,
+  reviewFaceVerification,
+} from "../controllers/adminFaceVerificationController.js";
 
 const adminRouter = express.Router();
 
+
+adminRouter.get("/face-verifications",verifyToken, adminOnly, listFaceVerifications);
 adminRouter.post('/login', adminLogin);
 adminRouter.get('/dashboard/overview', verifyToken, adminOnly, getAdminOverview);
 
@@ -43,4 +50,23 @@ adminRouter.get('/settlements', verifyToken, adminOnly, getAllSettlements);
 adminRouter.get('/settlements/summary', verifyToken, adminOnly,  getSettlementSummary);
 adminRouter.post('/settlements/:id/pay', verifyToken, adminOnly,  payoutSettlement);
 adminRouter.post('/settlements/:id/retry', verifyToken, adminOnly, retryPayout);
+
+
+adminRouter.get("/face-verifications/:id", verifyToken, adminOnly, getFaceVerificationById);
+adminRouter.put("/face-verifications/:id/review", verifyToken, adminOnly, reviewFaceVerification);
 export default adminRouter;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

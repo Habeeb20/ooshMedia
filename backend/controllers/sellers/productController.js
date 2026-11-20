@@ -3,28 +3,277 @@ import Product from '../../models/sellers/product.js';
 import mongoose from 'mongoose';
 import User from '../../models/user.js';
 import Review from '../../models/order/review.js';
+
+
+// import Product from '../models/product.js'; // you likely already import this
+
+const SORT_OPTIONS = {
+  newest: { createdAt: -1 },
+  oldest: { createdAt: 1 },
+  price_asc: { price: 1 },
+  price_desc: { price: -1 },
+  popular: { views: -1 },
+  best_selling: { sold: -1 },
+  top_rated: { ratings: -1 },
+};
+
+const PRODUCT_STATUSES = ['active', 'inactive', 'draft', 'out_of_stock'];
+const POPULATE_SELLER = 'firstName lastName username profilePicture sellerProfile.shopName';
+
+// ---------- helpers ----------
+
+const exactInsensitive = (value) => new RegExp(`^${escapeRegex(value.trim())}$`, 'i');
+const parseBool = (v) => (v === 'true' ? true : v === 'false' ? false : undefined);
+
+// Ignores arrays/objects (e.g. ?category[$ne]=x) so query-string injection can't reach Mongo
+const asString = (v) => (typeof v === 'string' ? v.trim() : '');
+
+const parsePrice = (value) => {
+  if (value === undefined || value === '') return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : NaN;
+};
+
 // Create Product
 
 /**
  * @swagger
- * /api/products:
- *   post:
- *     summary: Create a new product (seller only)
- *     tags: [Products]
- *     security:
- *       - bearerAuth: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             $ref: '#/components/schemas/ProductInput'
- *     responses:
- *       201:
- *         description: Product created successfully
- *       500:
- *         description: Server error
+ * components:
+ *   schemas:
+ *     ProductInput:
+ *       type: object
+ *       required:
+ *         - name
+ *         - description
+ *         - price
+ *         - category
+ *       properties:
+ *         name:
+ *           type: string
+ *         description:
+ *           type: string
+ *         price:
+ *           type: number
+ *         salePrice:
+ *           type: number
+ *         grade:
+ *           type: string
+ *         category:
+ *           type: string
+ *         subCategory:
+ *           type: string
+ *         stockQuantity:
+ *           type: number
+ *           default: 0
+ *         lowStockThreshold:
+ *           type: number
+ *           default: 10
+ *         part:
+ *           type: boolean
+ *           default: false
+ *           description: True if the product is a (car) part
+ *         rawMaterial:
+ *           type: boolean
+ *           default: false
+ *         whatPart:
+ *           type: string
+ *         subCategoryPart:
+ *           type: string
+ *         condition:
+ *           type: string
+ *         yearOfMake:
+ *           type: string
+ *         gearTransmission:
+ *           type: string
+ *           description: Car parts only
+ *         fuelType:
+ *           type: string
+ *           description: Car parts only
+ *         maker:
+ *           type: string
+ *           description: Car parts only
+ *         hasVariety:
+ *           type: boolean
+ *           default: false
+ *         varieties:
+ *           type: array
+ *           items:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *               price:
+ *                 type: number
+ *               type:
+ *                 type: string
+ *                 enum: [food, drink, package]
+ *               image:
+ *                 type: string
+ *               publicId:
+ *                 type: string
+ *         images:
+ *           type: array
+ *           items:
+ *             type: object
+ *             properties:
+ *               url:
+ *                 type: string
+ *               publicId:
+ *                 type: string
+ *               isPrimary:
+ *                 type: boolean
+ *                 default: false
+ *         videos:
+ *           type: array
+ *           items:
+ *             type: object
+ *             properties:
+ *               url:
+ *                 type: string
+ *               key:
+ *                 type: string
+ *                 description: S3 object key
+ *               duration:
+ *                 type: number
+ *                 description: Duration in seconds
+ *         sku:
+ *           type: string
+ *           description: Optional. Auto-generated as PROD-<timestamp> if omitted. Must be unique.
+ *         brand:
+ *           type: string
+ *         weight:
+ *           type: number
+ *         dimensions:
+ *           type: object
+ *           properties:
+ *             length:
+ *               type: number
+ *             width:
+ *               type: number
+ *             height:
+ *               type: number
+ *         status:
+ *           type: string
+ *           enum: [active, inactive, draft, out_of_stock]
+ *           default: active
+ *         tags:
+ *           type: array
+ *           items:
+ *             type: string
+ *         specifications:
+ *           type: object
+ *           additionalProperties:
+ *             type: string
+ *           description: Flexible key-value specs, e.g. { "Color": "Red" }
+ *
+ *     Product:
+ *       allOf:
+ *         - $ref: '#/components/schemas/ProductInput'
+ *         - type: object
+ *           properties:
+ *             _id:
+ *               type: string
+ *               example: 6a4a55273c254253d98436f7
+ *             seller:
+ *               type: string
+ *               description: ObjectId of the seller (User)
+ *             sku:
+ *               type: string
+ *             views:
+ *               type: number
+ *               default: 0
+ *             likes:
+ *               type: number
+ *               default: 0
+ *             shares:
+ *               type: number
+ *               default: 0
+ *             ratings:
+ *               type: number
+ *               default: 0
+ *             sold:
+ *               type: number
+ *               default: 0
+ *             createdAt:
+ *               type: string
+ *               format: date-time
+ *             updatedAt:
+ *               type: string
+ *               format: date-time
+ *
+ * paths:
+ *   /api/products:
+ *     post:
+ *       summary: Create a new product (seller only)
+ *       description: >
+ *         Creates a product owned by the authenticated seller. The `seller` field is set
+ *         from the auth token, so do not send it. If `sku` is omitted, one is generated
+ *         as `PROD-<timestamp>`.
+ *       tags: [Products]
+ *       security:
+ *         - bearerAuth: []
+ *       requestBody:
+ *         required: true
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ProductInput'
+ *             example:
+ *               name: "Jollof Rice Pack"
+ *               description: "Party-size jollof rice with chicken"
+ *               price: 3500
+ *               salePrice: 3000
+ *               category: "Food"
+ *               subCategory: "Rice"
+ *               stockQuantity: 50
+ *               lowStockThreshold: 10
+ *               hasVariety: true
+ *               varieties:
+ *                 - name: "Small"
+ *                   price: 2000
+ *                   type: "food"
+ *                 - name: "Large"
+ *                   price: 3500
+ *                   type: "package"
+ *               images:
+ *                 - url: "https://res.cloudinary.com/demo/image/upload/rice.jpg"
+ *                   publicId: "products/rice"
+ *                   isPrimary: true
+ *               status: "active"
+ *               tags: ["rice", "party", "lunch"]
+ *       responses:
+ *         201:
+ *           description: Product created successfully
+ *           content:
+ *             application/json:
+ *               schema:
+ *                 type: object
+ *                 properties:
+ *                   success:
+ *                     type: boolean
+ *                     example: true
+ *                   message:
+ *                     type: string
+ *                     example: Product created successfully
+ *                   product:
+ *                     $ref: '#/components/schemas/Product'
+ *         401:
+ *           description: Missing or invalid bearer token
+ *         500:
+ *           description: Server error (validation failures, duplicate SKU, etc.)
+ *           content:
+ *             application/json:
+ *               schema:
+ *                 type: object
+ *                 properties:
+ *                   success:
+ *                     type: boolean
+ *                     example: false
+ *                   message:
+ *                     type: string
+ *                     example: "Product validation failed: price: Path `price` is required."
  */
+
 export const createProduct = async (req, res) => {
   try {
     const sellerId = req.user._id;
@@ -881,6 +1130,65 @@ function escapeRegex(string) {
 
 
 
+
+/**
+ * @swagger
+ * /api/products/{id}:
+ *   get:
+ *     summary: Get a single product by its ID
+ *     tags: [Products]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: MongoDB ObjectId of the product
+ *         example: 6a4a55273c254253d98436f7
+ *     responses:
+ *       200:
+ *         description: Product found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 product:
+ *                   $ref: '#/components/schemas/Product'
+ *       400:
+ *         description: Invalid product ID format
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Invalid product ID format
+ *       404:
+ *         description: Product not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Product not found
+ *       500:
+ *         description: Server error while retrieving product
+ */
+
+
 export const getProductById = async (req, res) => {
     try {
         const { id } = req.params;
@@ -935,13 +1243,6 @@ export const getProductById = async (req, res) => {
 
 
 
-
-
-
-
-
-
-
 export const getProductReviews = async (req, res) => {
   try {
     const { productId } = req.params;
@@ -952,5 +1253,356 @@ export const getProductReviews = async (req, res) => {
     res.json({ reviews });
   } catch (err) {
     res.status(500).json({ message: err.message });
+  }
+};
+
+
+
+
+
+
+
+
+
+/**
+ * @swagger
+ * /api/products/search:
+ *   get:
+ *     summary: Search and filter products
+ *     description: >
+ *       Public product search. Only `active` products are returned. Text search (`q`)
+ *       matches whole words in name and description, best matches first; multiple words
+ *       match any of them. If that finds nothing, it falls back to partial matching
+ *       (name, description, brand, category, sub-category, tags) and sets
+ *       `meta.partialMatch` to true. A seller can pass their own `seller` id with a
+ *       `status` of inactive, draft or out_of_stock to see their non-active products,
+ *       but only when the request is authenticated as that seller.
+ *     tags: [Products]
+ *     security:
+ *       - {}
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: q
+ *         schema:
+ *           type: string
+ *           maxLength: 100
+ *         description: Search text
+ *         example: jollof rice
+ *       - in: query
+ *         name: category
+ *         schema:
+ *           type: string
+ *         description: Exact category (case-insensitive)
+ *       - in: query
+ *         name: subCategory
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: brand
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: minPrice
+ *         schema:
+ *           type: number
+ *           minimum: 0
+ *       - in: query
+ *         name: maxPrice
+ *         schema:
+ *           type: number
+ *           minimum: 0
+ *       - in: query
+ *         name: inStock
+ *         schema:
+ *           type: boolean
+ *         description: When true, only products with stockQuantity above 0
+ *       - in: query
+ *         name: seller
+ *         schema:
+ *           type: string
+ *         description: Only products from this seller (user id)
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [active, inactive, draft, out_of_stock]
+ *           default: active
+ *         description: Non-active values are only allowed for the authenticated seller's own products
+ *       - in: query
+ *         name: tags
+ *         schema:
+ *           type: string
+ *         description: Comma-separated tags; matches products with any of them
+ *         example: rice,party
+ *       - in: query
+ *         name: hasVariety
+ *         schema:
+ *           type: boolean
+ *       - in: query
+ *         name: part
+ *         schema:
+ *           type: boolean
+ *         description: Car parts only
+ *       - in: query
+ *         name: rawMaterial
+ *         schema:
+ *           type: boolean
+ *       - in: query
+ *         name: condition
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: grade
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: maker
+ *         schema:
+ *           type: string
+ *         description: Car parts only
+ *       - in: query
+ *         name: fuelType
+ *         schema:
+ *           type: string
+ *         description: Car parts only
+ *       - in: query
+ *         name: gearTransmission
+ *         schema:
+ *           type: string
+ *         description: Car parts only
+ *       - in: query
+ *         name: yearOfMake
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: sort
+ *         schema:
+ *           type: string
+ *           enum: [relevance, newest, oldest, price_asc, price_desc, popular, best_selling, top_rated]
+ *         description: Defaults to `relevance` when `q` is given, otherwise `newest`
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *           minimum: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *           minimum: 1
+ *           maximum: 50
+ *     responses:
+ *       200:
+ *         description: Matching products (an empty list if nothing matches)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 products:
+ *                   type: array
+ *                   items:
+ *                     allOf:
+ *                       - $ref: '#/components/schemas/Product'
+ *                       - type: object
+ *                         properties:
+ *                           seller:
+ *                             type: object
+ *                             description: Populated seller summary
+ *                             properties:
+ *                               _id:
+ *                                 type: string
+ *                               firstName:
+ *                                 type: string
+ *                               lastName:
+ *                                 type: string
+ *                               username:
+ *                                 type: string
+ *                               profilePicture:
+ *                                 type: string
+ *                               sellerProfile:
+ *                                 type: object
+ *                                 properties:
+ *                                   shopName:
+ *                                     type: string
+ *                 pagination:
+ *                   type: object
+ *                   properties:
+ *                     page:
+ *                       type: integer
+ *                     limit:
+ *                       type: integer
+ *                     total:
+ *                       type: integer
+ *                     pages:
+ *                       type: integer
+ *                     hasMore:
+ *                       type: boolean
+ *                 meta:
+ *                   type: object
+ *                   properties:
+ *                     query:
+ *                       type: string
+ *                       nullable: true
+ *                     partialMatch:
+ *                       type: boolean
+ *                       description: True when results came from partial matching instead of whole-word text search
+ *       400:
+ *         description: Invalid query parameter (bad price range, seller id, status, sort, or `q` too long)
+ *       403:
+ *         description: Non-active products can only be viewed by their own seller
+ *       500:
+ *         description: Server error while searching products
+ */
+export const searchProducts = async (req, res) => {
+  try {
+    const fail = (status, message) => res.status(status).json({ success: false, message });
+
+    const q = asString(req.query.q);
+    if (q.length > 100) return fail(400, 'Search text cannot exceed 100 characters');
+
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
+
+    const sortKey = asString(req.query.sort) || (q ? 'relevance' : 'newest');
+    if (sortKey !== 'relevance' && !SORT_OPTIONS[sortKey]) {
+      return fail(400, `Invalid sort. Use one of: relevance, ${Object.keys(SORT_OPTIONS).join(', ')}`);
+    }
+
+    // ---------- filters ----------
+    const filter = {};
+
+    const seller = asString(req.query.seller);
+    if (seller) {
+      if (!mongoose.isValidObjectId(seller)) return fail(400, 'Invalid seller id');
+      filter.seller = seller;
+    }
+
+    // Public search only shows active products; owners can look at their own other statuses
+    let status = 'active';
+    const requestedStatus = asString(req.query.status);
+    if (requestedStatus) {
+      if (!PRODUCT_STATUSES.includes(requestedStatus)) return fail(400, 'Invalid status');
+      const isOwner = req.user && seller && String(req.user._id) === seller;
+      if (requestedStatus !== 'active' && !isOwner) {
+        return fail(403, 'You can only view non-active products from your own store');
+      }
+      status = requestedStatus;
+    }
+    filter.status = status;
+
+    for (const field of ['category', 'subCategory', 'brand', 'condition', 'grade', 'maker', 'fuelType', 'gearTransmission']) {
+      const value = asString(req.query[field]);
+      if (value) filter[field] = exactInsensitive(value);
+    }
+
+    const yearOfMake = asString(req.query.yearOfMake);
+    if (yearOfMake) filter.yearOfMake = yearOfMake;
+
+    for (const field of ['part', 'rawMaterial', 'hasVariety']) {
+      const value = parseBool(req.query[field]);
+      if (value !== undefined) filter[field] = value;
+    }
+    if (parseBool(req.query.inStock) === true) filter.stockQuantity = { $gt: 0 };
+
+    const tags = asString(req.query.tags)
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (tags.length) filter.tags = { $in: tags.map(exactInsensitive) };
+
+    const minPrice = parsePrice(req.query.minPrice);
+    const maxPrice = parsePrice(req.query.maxPrice);
+    if (Number.isNaN(minPrice) || Number.isNaN(maxPrice)) {
+      return fail(400, 'minPrice and maxPrice must be non-negative numbers');
+    }
+    if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
+      return fail(400, 'minPrice cannot be greater than maxPrice');
+    }
+    if (minPrice !== undefined || maxPrice !== undefined) {
+      filter.price = {};
+      if (minPrice !== undefined) filter.price.$gte = minPrice;
+      if (maxPrice !== undefined) filter.price.$lte = maxPrice;
+    }
+
+    // ---------- query runner ----------
+    const fetchPage = async (queryFilter, sort, withScore = false) => {
+      let query = Product.find(queryFilter);
+      if (withScore) query = query.select({ score: { $meta: 'textScore' } });
+
+      const [products, total] = await Promise.all([
+        query
+          .sort(sort)
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .populate('seller', POPULATE_SELLER)
+          .lean(),
+        Product.countDocuments(queryFilter),
+      ]);
+      return { products, total };
+    };
+
+    const fallbackSort = { ...(SORT_OPTIONS[sortKey] || SORT_OPTIONS.newest), _id: 1 };
+
+    let result;
+    let partialMatch = false;
+
+    if (q) {
+      // 1) Whole-word text search (uses the text index)
+      try {
+        const useScore = sortKey === 'relevance';
+        result = await fetchPage(
+          { ...filter, $text: { $search: q } },
+          useScore ? { score: { $meta: 'textScore' }, _id: 1 } : fallbackSort,
+          useScore
+        );
+      } catch (err) {
+        if (err.code !== 27) throw err; // 27 = no text index, so use partial matching below
+        result = { products: [], total: 0 };
+      }
+
+      // 2) Nothing found: partial matching so "jol" still finds "jollof"
+      if (result.total === 0) {
+        const rx = new RegExp(escapeRegex(q), 'i');
+        result = await fetchPage(
+          {
+            ...filter,
+            $or: [
+              { name: rx },
+              { description: rx },
+              { brand: rx },
+              { category: rx },
+              { subCategory: rx },
+              { tags: rx },
+            ],
+          },
+          fallbackSort
+        );
+        partialMatch = true;
+      }
+    } else {
+      result = await fetchPage(filter, fallbackSort);
+    }
+
+    const pages = Math.ceil(result.total / limit);
+
+    return res.status(200).json({
+      success: true,
+      products: result.products,
+      pagination: { page, limit, total: result.total, pages, hasMore: page < pages },
+      meta: { query: q || null, partialMatch },
+    });
+  } catch (error) {
+    console.error('Error searching products:', error.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Server error while searching products',
+    });
   }
 };

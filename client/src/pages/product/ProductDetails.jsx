@@ -1324,19 +1324,18 @@ const effectivePrice = product?.hasVariety && product?.varieties?.length > 0
                     </h3>
                     <p className="text-gray-500 mt-1 text-lg">@{product?.seller?.username}</p>
                     <div className="flex flex-wrap gap-2 mt-4">
-                      {product?.seller?.isSeller && (
-                        <span className="bg-green-100 text-green-700 px-4 py-1.5 rounded-full text-sm font-semibold">
-                          ✓ Verified Seller
-                        </span>
-                      )}
+                   {product?.seller?.isSeller && (
+  <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-3 py-1 text-sm font-semibold text-green-700">
+    ✓ Verified Seller
+  </span>
+)}
                       {product?.seller?.businessProfile?.verified && (
                         <span className="bg-blue-100 text-blue-700 px-4 py-1.5 rounded-full text-sm font-semibold">
                           ✓ Verified Business
                         </span>
                       )}
 
-
-                       <button
+              <button
       onClick={() => {
         if (!requireAuth()) return;
         setShowReportModal(true);
@@ -1346,6 +1345,33 @@ const effectivePrice = product?.hasVariety && product?.varieties?.length > 0
       <Flag size={14} />
       Report this seller
     </button>
+
+{(() => {
+  const seller = product?.seller;
+
+  const rawName =
+    seller?.businessProfile?.businessName ||
+    seller?.sellerProfile?.shopName ||
+    [seller?.firstName, seller?.lastName].filter(Boolean).join(" ");
+
+  const sellerName = rawName.toLowerCase().replace(/\s+/g, "");
+
+  return sellerName ? (
+    <a
+      href={`https://api.showapp.ng/api/showa/chat/${encodeURIComponent(sellerName)}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center gap-3 px-8 py-4 bg-gradient-to-r from-[#0A66C2] to-[#2C7BE5] text-white text-lg font-semibold rounded-full shadow-lg hover:shadow-xl hover:-translate-y-0.5 transition-all"
+    >
+      <span className="w-6 h-6 bg-white text-[#0A66C2] rounded-full flex items-center justify-center font-bold text-base">
+        ⚡
+      </span>
+      Chat on Showa
+    </a>
+  ) : null;
+})()}
+
+           
                     </div>
                   </div>
                 </div>
