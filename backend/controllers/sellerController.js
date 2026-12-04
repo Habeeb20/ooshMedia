@@ -1,3 +1,6 @@
+
+
+
 import User from '../models/user.js';
 import axios from 'axios';
 import Product from '../models/sellers/product.js';
@@ -9,50 +12,6 @@ let bankListCache = null;
 let bankListCachedAt = 0;
 const BANK_LIST_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
-// ====================== CREATE / UPDATE SELLER PROFILE ======================
-// export const updateSellerProfile = async (req, res) => {
-//   try {
-//     const userId = req.user._id;
-//     const user = await User.findById(userId);
-
-//     if (!user || user.role !== 'entity') {
-//       return res.status(403).json({ success: false, message: "Only entities can become sellers" });
-//     }
-
-//     const { sellerTypes, productCategories, shopName, shopDescription, market,    bankDetails  } = req.body;
-
-//     user.isSeller = true;
-//     user.sellerProfile.shopName = user.bussinessProfile?.businessName || shopName;
-//     user.sellerProfile = {
-//       ...user.sellerProfile,
-//       sellerTypes: sellerTypes || user.sellerProfile?.sellerTypes || [],
-//       market: market || user.sellerProfile?.market || [],
-//       productCategories: productCategories || user.sellerProfile?.productCategories || [],
-//     //   shopName: shopName || user.sellerProfile?.shopName,
-//       shopDescription: shopDescription || user.sellerProfile?.shopDescription,
-
-//        bankDetails: {
-//         bankName: bankDetails?.bankName || user.sellerProfile.bankDetails?.bankName || "",
-//         accountNumber: bankDetails?.accountNumber || user.sellerProfile.bankDetails?.accountNumber || "",
-//         accountName: bankDetails?.accountName || user.sellerProfile.bankDetails?.accountName || "",
-//         isVerified: user.sellerProfile.bankDetails?.isVerified || false,
-//         verifiedAt: user.sellerProfile.bankDetails?.verifiedAt
-//       }
-//     };
-
-//     await user.save();
-
-//     res.json({
-//       success: true,
-//       message: "Seller profile updated successfully",
-//       sellerProfile: user.sellerProfile
-//     });
-
-//   } catch (error) {
-//     console.error(error);
-//     res.status(500).json({ success: false, message: "Failed to update seller profile" });
-//   }
-// };
 
 
 export const updateSellerProfile = async (req, res) => {

@@ -24,47 +24,111 @@ export const getOverview = async (req, res) => {
 };
 
 // Every user this agent signed up, with active / not-yet-active status
+// Every user this agent signed up, with active / not-yet-active status
+// export const listReferrals = async (req, res) => {
+//   try {
+//     const { page, limit, skip } = paging(req.query);
+//     const filter = { agent: req.user._id };
+//     if (req.query.status === 'active') filter.activated = true;
+//     if (req.query.status === 'inactive') filter.activated = false;
+
+//     const search = (req.query.search || '').trim();
+//     if (search) {
+//       const rx = new RegExp(escapeRx(search), 'i');
+//       const ids = await User.distinct('_id', {
+//         signedUpByAgent: req.user._id,
+//         $or: [{ firstName: rx }, { lastName: rx }, { email: rx }, { phoneNumber: rx }],
+//       });
+//       filter.user = { $in: ids };
+//     }
+
+//     const [rows, total] = await Promise.all([
+//       AgentReferral.find(filter)
+//         .populate('user', 'firstName lastName email phoneNumber role emailVerified createdAt')
+//         .sort({ createdAt: -1 })
+//         .skip(skip)
+//         .limit(limit)
+//         .lean(),
+//       AgentReferral.countDocuments(filter),
+//     ]);
+
+//     const data = rows.map((r) => {
+//       const signupEarned = r.signupCredited ? r.signupShare : 0;
+//       const activityEarned = r.activated ? r.activityShare : 0;
+//       return {
+//         _id: r._id,
+//         user: r.user,
+//         userRole: r.userRole,
+//         signedUpAt: r.createdAt,
+//         activated: r.activated,
+//         activatedAt: r.activatedAt,
+//         signupEarned,
+//         activityEarned,
+//         totalEarned: signupEarned + activityEarned,
+//         stillToUnlock: r.activated ? 0 : r.activityShare,
+//       };
+//     });
+
+//     res.json({ status: true, data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } });
+//   } catch (err) {
+//     console.error('Agent referrals error:', err);
+//     res.status(500).json({ status: false, message: 'Server error' });
+//   }
+// };
+
+
+
 export const listReferrals = async (req, res) => {
   try {
     const { page, limit, skip } = paging(req.query);
-    const filter = { agent: req.user._id };
-    if (req.query.status === 'active') filter.activated = true;
-    if (req.query.status === 'inactive') filter.activated = false;
+    const agentId = req.user._id;
+
+    const userFilter = { signedUpByAgent: agentId };
 
     const search = (req.query.search || '').trim();
     if (search) {
       const rx = new RegExp(escapeRx(search), 'i');
-      const ids = await User.distinct('_id', {
-        signedUpByAgent: req.user._id,
-        $or: [{ firstName: rx }, { lastName: rx }, { email: rx }, { phoneNumber: rx }],
-      });
-      filter.user = { $in: ids };
+      userFilter.$or = [{ firstName: rx }, { lastName: rx }, { username: rx }, { email: rx }, { phoneNumber: rx }];
     }
 
-    const [rows, total] = await Promise.all([
-      AgentReferral.find(filter)
-        .populate('user', 'firstName lastName email phoneNumber role emailVerified createdAt')
+    // Active / inactive is stored on AgentReferral; users with no row count as inactive
+    if (req.query.status === 'active' || req.query.status === 'inactive') {
+      const activatedIds = await AgentReferral.distinct('user', { agent: agentId, activated: true });
+      userFilter._id = req.query.status === 'active' ? { $in: activatedIds } : { $nin: activatedIds };
+    }
+
+    const [users, total] = await Promise.all([
+      User.find(userFilter)
+        .select('firstName lastName username email phoneNumber role createdAt')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
-      AgentReferral.countDocuments(filter),
+      User.countDocuments(userFilter),
     ]);
 
-    const data = rows.map((r) => {
-      const signupEarned = r.signupCredited ? r.signupShare : 0;
-      const activityEarned = r.activated ? r.activityShare : 0;
+    const refs = await AgentReferral.find({
+      agent: agentId,
+      user: { $in: users.map((u) => u._id) },
+    }).lean();
+    const refByUser = new Map(refs.map((r) => [String(r.user), r]));
+
+    const data = users.map((u) => {
+      const r = refByUser.get(String(u._id));
+      const signupEarned = r?.signupCredited ? r.signupShare : 0;
+      const activityEarned = r?.activated ? r.activityShare : 0;
       return {
-        _id: r._id,
-        user: r.user,
-        userRole: r.userRole,
-        signedUpAt: r.createdAt,
-        activated: r.activated,
-        activatedAt: r.activatedAt,
+        _id: r?._id || u._id,
+        user: u,
+        userRole: r?.userRole || u.role,
+        signedUpAt: r?.createdAt || u.createdAt,
+        activated: !!r?.activated,
+        activatedAt: r?.activatedAt || null,
         signupEarned,
         activityEarned,
         totalEarned: signupEarned + activityEarned,
-        stillToUnlock: r.activated ? 0 : r.activityShare,
+        stillToUnlock: r && !r.activated ? r.activityShare : 0,
+        unlinked: !r, // signed up, but no earnings record yet (see backfill below)
       };
     });
 
@@ -250,7 +314,7 @@ export const listMyPayouts = async (req, res) => {
 //   import { linkAgentToUser } from '../services/agentService.js'; // adjust the path
 
 // Must match the roles your Estores signup accepts. Also edit ROLES in AgentRegisterUser.jsx.
-const SIGNUP_ROLES = ['user', 'seller'];
+const SIGNUP_ROLES = ['user', 'seller', "entity", "buyer"];
 
 const strongPassword = (pw = '') =>
   pw.length >= 8 &&

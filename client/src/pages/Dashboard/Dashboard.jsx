@@ -1,6 +1,43 @@
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import appConfig from '../../config/AppConfig';
@@ -130,11 +167,17 @@ const navItems = [
   { id: 'wallet', label: 'Set up wallet', icon: User },
   { id: 'support', label: 'Support Desk', icon: User },
 
-  { id: 'ads', label: 'my ads', icon: Rss, sellerOnly: true },
-  { id: 'subscribe', label: 'AdPlansPage', icon: Rss, sellerOnly: true },
-  { id: 'sellerVoucher', label: 'Voucher Sales', icon: Rss, sellerOnly: true },
-  { id: 'sellerProfile', label: 'Seller Profile', icon: Package, sellerOnly: true },
+  // Shown only when the logged-in user's role is "entity"
+  { id: 'ads', label: 'my ads', icon: Rss, entityOnly: true },
+  { id: 'subscribe', label: 'AdPlansPage', icon: Rss, entityOnly: true },
+  { id: 'sellerVoucher', label: 'Voucher Sales', icon: Rss, entityOnly: true },
+  { id: 'sellerProfile', label: 'Seller Profile', icon: Package, entityOnly: true },
+    { id: 'IdentityVerification', label: 'Verify', entityOnly: true, icon: User },
 ];
+
+// Pages that only users with role "entity" can open.
+// Gated at render level too, so they can't be reached by editing the URL's ?page= param.
+const ENTITY_ONLY_PAGES = navItems.filter((i) => i.entityOnly).map((i) => i.id);
 
 // Pages that require the one-time ₦3,000 inventory-access payment.
 // Gated at render level so it can't be bypassed by editing the URL's ?page= param.
@@ -160,11 +203,13 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [openDropdown, setOpenDropdown] = useState(null);
 
-  const ActiveComponent = pages[activePage];
   const isSeller = dashboardData?.user?.isSeller || false;
   const isRider = dashboardData?.user?.isRider || false;
+  const isEntity = dashboardData?.user?.role === 'entity';
   const hasInventoryAccess = dashboardData?.user?.sellerProfile?.inventoryAccess?.paid || false;
   const isGatedPage = PAID_INVENTORY_PAGES.includes(activePage);
+  // Non-entity users who open an entity-only page (e.g. via the URL) land on the dashboard home instead
+  const ActiveComponent = ENTITY_ONLY_PAGES.includes(activePage) && !isEntity ? DashboardHome : pages[activePage];
 const navigate = useNavigate()
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -240,7 +285,7 @@ const navigate = useNavigate()
     { label: 'Upload Fake products', page: 'uploadFakeProductVideo' },
       { label: 'My Product Videos', page: 'myproductvideo' },
     { label: 'Sales analytics', page: 'customerAnalytics' },
-    { label: 'Verify', page: 'IdentityVerification' },
+  
     { label: 'face liveness', page: 'face' },
     { label: 'Orders', page: null },
   ];
@@ -253,7 +298,7 @@ const navigate = useNavigate()
       ))} */}
 
         {navItems
-      .filter(item => !item.sellerOnly || isSeller)
+      .filter(item => !item.entityOnly || isEntity)
       .map(item => (
         <NavItem key={item.id} item={item} onClick={mobile ? () => setSidebarOpen(false) : null} />
       ))}
@@ -589,26 +634,3 @@ const navigate = useNavigate()
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

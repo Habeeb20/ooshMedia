@@ -13,11 +13,13 @@ const userSchema = new mongoose.Schema({
   state: String,
   lga: String,
   dateOfBirth: Date,
-  role: { type: String, enum: ['user', 'entity', 'admin', 'agent'], default: 'user' },
+  role: { type: String, enum: ['user', 'entity', 'admin', 'agent', "seller", "buyer"], default: 'user' },
   profilePicture: String,
   password: { type: String, required: true },
   isBlocked:{type: String},
   loyaltyUsageAllowed: { type: Boolean, default: true }, // admin can disable per-user
+  signedUpByAgent: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+
   eAuthOtp: {
   code: { type: String, select: false },
   expiresAt: { type: Date },
@@ -269,6 +271,7 @@ controlRoom: {
         enum: ['wholesaler', 'retailer', 'distributor',  "agent"] 
       },
 
+      
         // Purchase history from this supplier/distributor
   purchaseHistory: [{
     productName: {

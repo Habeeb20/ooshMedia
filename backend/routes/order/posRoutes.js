@@ -24,6 +24,367 @@ const analyticsRouter = express.Router();
 // analyticsRouter.get('/buyer', getBuyerAnalytics);
 // analyticsRouter.get('/customers', sellerOnly, getSellerCustomers);
 // analyticsRouter.get('/overview', getSellerAnalyticsOverview);
+
+// docs/pos.swagger.js
+//
+// OpenAPI 3.0 annotations (swagger-jsdoc) for routes/posRoutes.js
+// Assumed mount path: app.use('/api/pos', posRouter)
+// Change the paths below if you mount it somewhere else.
+//
+// NOTE: written from the router and from the POS fields that appear in your
+// analytics docs (isPOS, receiptNumber, pos_cash / pos_transfer / pos_machine,
+// customerName, walk-in). The posController itself wasn't shared, so the
+// request/response field names marked "assumed" should be checked against it.
+//
+// Make sure your swagger-jsdoc `apis` glob includes this file, e.g.
+//   apis: ['./routes/**/*.js', './docs/**/*.js']
+
+/**
+ * @swagger
+ * tags:
+ *   - name: POS
+ *     description: Point-of-sale endpoints for sellers (in-person sales, history and receipts)
+ */
+
+/**
+ * @swagger
+ * components:
+ *   schemas:
+ *     POSPaymentMethod:
+ *       type: string
+ *       enum: [pos_cash, pos_transfer, pos_machine]
+ *       description: How the customer paid at the counter
+ *       example: pos_cash
+ *     POSSaleItemInput:
+ *       type: object
+ *       required: [productId, quantity]
+ *       properties:
+ *         productId:
+ *           type: string
+ *           example: 6650f1a2b3c4d5e6f7a8b9c0
+ *         quantity:
+ *           type: integer
+ *           minimum: 1
+ *           example: 2
+ *         price:
+ *           type: number
+ *           description: Optional unit price override (assumed). Defaults to the product's current price.
+ *           example: 3000
+ *     POSSaleRequest:
+ *       type: object
+ *       required: [items, paymentMethod]
+ *       properties:
+ *         items:
+ *           type: array
+ *           minItems: 1
+ *           items:
+ *             $ref: '#/components/schemas/POSSaleItemInput'
+ *         paymentMethod:
+ *           $ref: '#/components/schemas/POSPaymentMethod'
+ *         customerName:
+ *           type: string
+ *           description: Defaults to "Walk-in" when omitted (assumed)
+ *           example: Ada Obi
+ *         customerPhone:
+ *           type: string
+ *           example: "+2348012345678"
+ *         customerEmail:
+ *           type: string
+ *           format: email
+ *         note:
+ *           type: string
+ *           description: Optional note printed on the receipt (assumed)
+ *     POSSaleItem:
+ *       type: object
+ *       properties:
+ *         product:
+ *           type: string
+ *           description: Product ID
+ *         name:
+ *           type: string
+ *           example: Jollof Rice Pack
+ *         quantity:
+ *           type: integer
+ *           example: 2
+ *         price:
+ *           type: number
+ *           example: 3000
+ *         subtotal:
+ *           type: number
+ *           example: 6000
+ *     POSTransaction:
+ *       type: object
+ *       properties:
+ *         _id:
+ *           type: string
+ *           example: 6650f1a2b3c4d5e6f7a8b9c1
+ *         isPOS:
+ *           type: boolean
+ *           example: true
+ *         receiptNumber:
+ *           type: string
+ *           example: RCP-0001234
+ *         amount:
+ *           type: number
+ *           example: 6000
+ *         paymentMethod:
+ *           $ref: '#/components/schemas/POSPaymentMethod'
+ *         paymentStatus:
+ *           type: string
+ *           example: completed
+ *         customerName:
+ *           type: string
+ *           example: Walk-in
+ *         customerPhone:
+ *           type: string
+ *           nullable: true
+ *         items:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/POSSaleItem'
+ *         seller:
+ *           type: string
+ *           description: Seller (user) ID
+ *         createdAt:
+ *           type: string
+ *           format: date-time
+ *     POSReceipt:
+ *       type: object
+ *       description: Printable receipt data (assumed shape)
+ *       properties:
+ *         receiptNumber:
+ *           type: string
+ *           example: RCP-0001234
+ *         date:
+ *           type: string
+ *           format: date-time
+ *         shopName:
+ *           type: string
+ *           example: Ade Stores
+ *         customerName:
+ *           type: string
+ *           example: Walk-in
+ *         paymentMethod:
+ *           $ref: '#/components/schemas/POSPaymentMethod'
+ *         items:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/POSSaleItem'
+ *         total:
+ *           type: number
+ *           example: 6000
+ *   responses:
+ *     POSUnauthorized:
+ *       description: Missing or invalid bearer token
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               message:
+ *                 type: string
+ *                 example: Unauthorized
+ *     POSForbidden:
+ *       description: Authenticated user is not a seller (blocked by `sellerOnly`)
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               message:
+ *                 type: string
+ *                 example: Sellers only
+ *     POSServerError:
+ *       description: Server error
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               success:
+ *                 type: boolean
+ *                 example: false
+ *               message:
+ *                 type: string
+ *                 example: Something went wrong
+ */
+
+/**
+ * @swagger
+ * /api/pos/sale:
+ *   post:
+ *     summary: Record a point-of-sale (in-person) sale
+ *     description: |
+ *       Creates a completed POS transaction for the authenticated seller and returns it
+ *       with a receipt number. All POS routes require a valid token **and** a seller account.
+ *       POS sales are counted in the seller analytics under the `pos_cash`,
+ *       `pos_transfer` and `pos_machine` payment breakdown.
+ *     tags: [POS]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/POSSaleRequest'
+ *     responses:
+ *       201:
+ *         description: Sale recorded
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Sale recorded successfully
+ *                 transaction:
+ *                   $ref: '#/components/schemas/POSTransaction'
+ *       400:
+ *         description: Invalid payload (empty cart, bad payment method, insufficient stock, etc.)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: At least one item is required
+ *       401:
+ *         $ref: '#/components/responses/POSUnauthorized'
+ *       403:
+ *         $ref: '#/components/responses/POSForbidden'
+ *       404:
+ *         description: One of the products was not found or does not belong to this seller
+ *       500:
+ *         $ref: '#/components/responses/POSServerError'
+ */
+
+/**
+ * @swagger
+ * /api/pos/history:
+ *   get:
+ *     summary: Get the seller's POS sales history
+ *     description: Returns the authenticated seller's POS transactions, newest first.
+ *     tags: [POS]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           default: 1
+ *         description: Page number (assumed, remove if the controller doesn't paginate)
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           default: 20
+ *         description: Items per page (assumed)
+ *       - in: query
+ *         name: paymentMethod
+ *         schema:
+ *           $ref: '#/components/schemas/POSPaymentMethod'
+ *         description: Filter by payment method (assumed)
+ *       - in: query
+ *         name: from
+ *         schema:
+ *           type: string
+ *           format: date
+ *         description: Start date, inclusive (assumed)
+ *       - in: query
+ *         name: to
+ *         schema:
+ *           type: string
+ *           format: date
+ *         description: End date, inclusive (assumed)
+ *     responses:
+ *       200:
+ *         description: POS history retrieved
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 count:
+ *                   type: integer
+ *                   example: 12
+ *                 transactions:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/POSTransaction'
+ *       401:
+ *         $ref: '#/components/responses/POSUnauthorized'
+ *       403:
+ *         $ref: '#/components/responses/POSForbidden'
+ *       500:
+ *         $ref: '#/components/responses/POSServerError'
+ */
+
+/**
+ * @swagger
+ * /api/pos/receipt/{txId}:
+ *   get:
+ *     summary: Get the receipt for a POS transaction
+ *     description: Returns printable receipt data for one of the authenticated seller's POS transactions.
+ *     tags: [POS]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: txId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Transaction ID (`_id` of the POS transaction)
+ *         example: 6650f1a2b3c4d5e6f7a8b9c1
+ *     responses:
+ *       200:
+ *         description: Receipt retrieved
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 receipt:
+ *                   $ref: '#/components/schemas/POSReceipt'
+ *       401:
+ *         $ref: '#/components/responses/POSUnauthorized'
+ *       403:
+ *         $ref: '#/components/responses/POSForbidden'
+ *       404:
+ *         description: Transaction not found, or it belongs to another seller
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: Receipt not found
+ *       500:
+ *         $ref: '#/components/responses/POSServerError'
+ */
+
 /**
  * @swagger
  * tags:

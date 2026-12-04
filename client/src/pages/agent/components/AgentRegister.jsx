@@ -236,7 +236,7 @@ const STATES = Object.keys(statesAndLgas);
 // Must match SIGNUP_ROLES in the createUserByAgent controller
 const ROLES = [
   { value: 'user', label: 'Buyer' },
-  { value: 'seller', label: 'Seller' },
+  { value: 'entity', label: 'Seller' },
 ];
 
 const input =

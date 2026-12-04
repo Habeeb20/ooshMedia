@@ -16,7 +16,7 @@ import postRoutes from "./routes/post/postRoutes.js";
 import adRoutes from "./routes/adRoutes.js";
 import cartRoutes from "./routes/order/cartRoutes.js";
 import orderRoutes from "./routes/order/orderRoutes.js";
-import { posRouter, analyticsRouter } from "./routes/order/extraRoutes.js";
+import { posRouter, analyticsRouter } from "./routes/order/posRoutes.js";
 import dealsRoutes from "./routes/deals/dealsRoute.js";
 import chatpostRoutes from "./routes/post/chatRoutes.js";
 import riderRouter from "./routes/riderRoute.js";
